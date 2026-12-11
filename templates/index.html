@@ -91,7 +91,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  
+
   /* Resizer styling */
   .resizer {
     position: absolute;
@@ -243,7 +243,7 @@
   .graph-cumulative-stats { display: flex; gap: 20px; margin-top: 12px; font-size: 12px; flex-wrap: wrap; border-top: 1px solid #21262d; padding-top: 12px; }
   .graph-cumulative-stats div { color: #b1bac4; background: #0d1117; padding: 8px 12px; border-radius: 6px; border: 1px solid #21262d; }
   .graph-cumulative-stats .val { font-weight: 600; font-family: 'SF Mono', Monaco, monospace; margin-left: 4px; }
-  
+
   /* Tabs design */
   .graph-tabs {
     display: flex; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid #30363d; padding-bottom: 8px;
@@ -504,7 +504,7 @@
     font-weight: 500;
     font-family: 'SF Mono', Monaco, monospace;
   }
-  
+
   /* Telemetry meters design */
   .telemetry-row {
     margin-bottom: 12px;
@@ -542,7 +542,7 @@
     border-radius: 4px;
     transition: width 0.4s cubic-bezier(0.1, 0.8, 0.25, 1);
   }
-  
+
   /* Link Styling for Clickable Speed Cell */
   .sfp-speed-link {
     cursor: pointer;
@@ -555,7 +555,7 @@
   .sfp-speed-link:hover {
     color: #58a6ff;
   }
-  
+
   :root {
     {% if grid_columns and grid_columns != 'auto' %}
     --grid-columns: repeat({{ grid_columns }}, 1fr);
@@ -620,7 +620,7 @@
     </div>
     <h3 id="graph-title">Port Speed</h3>
     <div class="sub" id="graph-sub">Switching parameters...</div>
-    
+
     <div class="graph-tabs">
       <button class="graph-tab-btn active" id="tab-live" onclick="setGraphRange('live')">Live (Real-time)</button>
       <button class="graph-tab-btn" id="tab-1h" onclick="setGraphRange('1h')">1 Hour (High-res)</button>
@@ -631,14 +631,14 @@
       <svg id="graph-svg" style="width:100%;height:35vh;min-height:200px" preserveAspectRatio="xMidYMid meet"></svg>
       <div id="graph-tooltip" class="tooltip-panel"></div>
     </div>
-    
+
     <div class="graph-stats">
       <div>TX Peak <span class="val" id="graph-peak-tx">0</span></div>
       <div>RX Peak <span class="val" id="graph-peak-rx">0</span></div>
       <div>Current TX <span class="val" id="graph-now-tx">0</span></div>
       <div>Current RX <span class="val" id="graph-now-rx">0</span></div>
     </div>
-    
+
     <div class="graph-cumulative-stats">
       <div>Cumulative TX <span class="val" id="graph-total-tx" style="color: #58a6ff;">0 bytes</span></div>
       <div>Cumulative RX <span class="val" id="graph-total-rx" style="color: #2ea043;">0 bytes</span></div>
@@ -675,7 +675,7 @@
 
 <script>
 const REFRESH_SECONDS = {{ refresh }};
-const enabledColumns = {{ enabled_columns|tojson }} || ['port', 'status', 'speed', 'packets', 'bytes', 'info', 'notes'];
+const enabledColumns = {{ enabled_columns|tojson }} || ['port', 'status', 'speed', 'packets', 'failed_packets', 'bytes', 'info', 'notes'];
 const PORTS_WRAP_THRESHOLD = {{ ports_wrap_threshold|default(0)|tojson }};
 
 let currentGraphIp = null;
@@ -706,13 +706,13 @@ function startCountdown() {
     const liveText = document.getElementById('live-text');
     const liveDot = document.getElementById('live-dot');
     if (!liveText || !liveDot) return;
-    
+
     if (pollingPaused) {
       liveText.textContent = 'Paused';
       liveDot.style.background = '#d29922';
       return;
     }
-    
+
     countdownSeconds--;
     if (countdownSeconds <= 0) {
       liveText.textContent = 'Updating...';
@@ -727,7 +727,7 @@ function startCountdown() {
 }
 
 
-const defaultOrder = ['port', 'status', 'speed', 'packets', 'bytes', 'info', 'notes'];
+const defaultOrder = ['port', 'status', 'speed', 'packets', 'failed_packets', 'bytes', 'info', 'notes'];
 let columnOrder = [];
 
 const serverColumnWidths = {{ column_widths|tojson }};
@@ -735,14 +735,14 @@ const serverColumnOrder = {{ column_order|tojson }};
 
 function initColumnOrder() {
   let savedOrder = serverColumnOrder && serverColumnOrder.length > 0 ? serverColumnOrder : null;
-  
+
   if (!savedOrder) {
     savedOrder = defaultOrder;
   }
-  
+
   // Filter savedOrder to keep only enabled columns
   columnOrder = savedOrder.filter(id => enabledColumns.includes(id));
-  
+
   // Append any enabled columns that are not in columnOrder
   enabledColumns.forEach(id => {
     if (!columnOrder.includes(id)) {
@@ -795,11 +795,11 @@ function handleResizeStart(event, colId) {
   resizingTh = event.target.closest('th');
   resizingStartX = event.clientX;
   resizingStartWidth = resizingTh.offsetWidth;
-  
+
   document.addEventListener('mousemove', handleResizeMove);
   document.addEventListener('mouseup', handleResizeEnd);
   resizingTh.classList.add('resizing');
-  
+
   // Temporarily disable draggable on all headers so browser doesn't trigger drag-and-drop
   document.querySelectorAll('.port-table th, .mac-table th').forEach(th => {
     th.setAttribute('draggable', 'false');
@@ -810,7 +810,7 @@ function handleResizeMove(event) {
   if (!resizingColId || !resizingTh) return;
   const diff = event.clientX - resizingStartX;
   const newWidth = Math.max(30, resizingStartWidth + diff);
-  
+
   if (resizingColId.startsWith('mac-')) {
     // Resize all MAC tables across all switch cards to keep layout aligned
     const ths = document.querySelectorAll(`.mac-table th[data-col-id="${resizingColId}"]`);
@@ -832,12 +832,12 @@ function handleResizeEnd(event) {
     const finalWidth = resizingTh.offsetWidth;
     saveColumnWidth(resizingColId, finalWidth);
   }
-  
+
   resizingColId = null;
   resizingTh = null;
   document.removeEventListener('mousemove', handleResizeMove);
   document.removeEventListener('mouseup', handleResizeEnd);
-  
+
   // Restore draggable on all headers
   document.querySelectorAll('.port-table th, .mac-table th').forEach(th => {
     th.setAttribute('draggable', 'true');
@@ -915,6 +915,21 @@ const COLUMN_DEFS = {
       const tx = p.tx_packets || 0;
       const rx = p.rx_packets || 0;
       return `TX ${formatPkts(tx)}<br>RX ${formatPkts(rx)}`;
+    }
+  },
+  failed_packets: {
+    label: 'Failed Packets',
+    thStyle: 'width:90px',
+    tdClass: 'mono',
+    tdTitle: 'TX / RX packet errors and reported discards (dash means unavailable)',
+    render: (p) => {
+      const format = (count) => Number.isSafeInteger(count) && count >= 0
+        ? count.toLocaleString()
+        : '—';
+      const direction = (errors, discards) => format(errors) +
+        (Number.isSafeInteger(discards) ? ' (' + format(discards) + ' discarded)' : '');
+      return 'TX ' + direction(p.tx_errors, p.tx_discards) +
+        '<br>RX ' + direction(p.rx_errors, p.rx_discards);
     }
   },
   bytes: {
@@ -1089,7 +1104,7 @@ let scrollSaveTimeout = null;
 function saveMacScroll(ip, element) {
   const state = getMacState(ip);
   state.scrollTop = element.scrollTop;
-  
+
   clearTimeout(scrollSaveTimeout);
   scrollSaveTimeout = setTimeout(() => {
     saveMacStatesToStorage();
@@ -1108,10 +1123,10 @@ function toggleMacTable(ip) {
   const state = getMacState(ip);
   state.expanded = !state.expanded;
   saveMacStatesToStorage();
-  
+
   const content = document.querySelector(`.mac-content-${CSS.escape(ip)}`);
   const arrow = document.querySelector(`.mac-toggle-arrow-${CSS.escape(ip)}`);
-  
+
   if (content && arrow) {
     if (state.expanded) {
       content.style.display = 'block';
@@ -1149,10 +1164,10 @@ function toggleIgmpTable(ip) {
   if (!states[ip]) states[ip] = { expanded: false };
   states[ip].expanded = !states[ip].expanded;
   localStorage.setItem('igmp_states', JSON.stringify(states));
-  
+
   const content = document.querySelector(`.igmp-content-${CSS.escape(ip)}`);
   const arrow = document.querySelector(`.igmp-toggle-arrow-${CSS.escape(ip)}`);
-  
+
   if (content && arrow) {
     if (states[ip].expanded) {
       content.style.display = 'block';
@@ -1172,14 +1187,14 @@ function filterMacTable(ip) {
   const fType = document.querySelector(`.mac-filter-type-${CSS.escape(ip)}`);
   const fPort = document.querySelector(`.mac-filter-port-${CSS.escape(ip)}`);
   const fVlan = document.querySelector(`.mac-filter-vlan-${CSS.escape(ip)}`);
-  
+
   if (fMac) state.filters.mac = fMac.value.trim().toLowerCase();
   if (fHost) state.filters.host = fHost.value.trim().toLowerCase();
   if (fVendor) state.filters.vendor = fVendor.value.trim().toLowerCase();
   if (fType) state.filters.type = fType.value.trim().toLowerCase();
   if (fPort) state.filters.port = fPort.value.trim().toLowerCase();
   if (fVlan) state.filters.vlan = fVlan.value.trim().toLowerCase();
-  
+
   saveMacStatesToStorage();
   renderMacTable(ip);
 }
@@ -1200,10 +1215,10 @@ function manualRefreshMac(ip) {
   const state = getMacState(ip);
   const spinner = document.querySelector(`.mac-spinner-${CSS.escape(ip)}`);
   const btnText = document.querySelector(`.mac-refresh-btn-${CSS.escape(ip)} span:not(.mac-spinner-${CSS.escape(ip)})`);
-  
+
   if (spinner) spinner.style.display = 'inline-block';
   if (btnText) btnText.textContent = 'Refreshing...';
-  
+
   fetch(`/api/switches/${ip}/refresh_mac`, { method: 'POST' })
     .then(r => r.json())
     .then(data => {
@@ -1268,7 +1283,7 @@ function renderMacTable(ip) {
   const state = getMacState(ip);
   const tbody = document.querySelector(`.mac-tbody-${CSS.escape(ip)}`);
   if (!tbody) return;
-  
+
   ['mac', 'host', 'vendor', 'type', 'port', 'vlan'].forEach(col => {
     const indicator = document.querySelector(`.sort-indicator-${CSS.escape(ip)}-${col}`);
     if (indicator) {
@@ -1298,7 +1313,7 @@ function renderMacTable(ip) {
   rows.sort((a, b) => {
     let valA = a[state.sortBy] || '';
     let valB = b[state.sortBy] || '';
-    
+
     if (state.sortBy === 'port') {
       valA = parsePortForSort(valA);
       valB = parsePortForSort(valB);
@@ -1309,7 +1324,7 @@ function renderMacTable(ip) {
       valA = valA.toString().toLowerCase();
       valB = valB.toString().toLowerCase();
     }
-    
+
     if (valA < valB) return state.sortAsc ? -1 : 1;
     if (valA > valB) return state.sortAsc ? 1 : -1;
     return 0;
@@ -1481,11 +1496,11 @@ function renderSwitch(sw) {
 
   const wrapThreshold = typeof PORTS_WRAP_THRESHOLD !== 'undefined' ? parseInt(PORTS_WRAP_THRESHOLD) : 0;
   const rawPorts = sw.ports || [];
-  
+
   const portHtmlList = rawPorts.map(p => {
     const isSfp = (p.port === '9' || (p.speed || '').toLowerCase().includes('10g') || p.port === 'SFP' || p.port === '9/SFP');
     const color = getPortColor(p);
-    
+
     let tooltipParts = [];
     if (p.vm_name) {
       tooltipParts.push(p.vm_name);
@@ -1498,7 +1513,7 @@ function renderSwitch(sw) {
     const path = isSfp 
       ? 'M 4,5 h 3 v 3 h 10 v -3 h 3 v 14 h -16 z' // SFP (Fiber)
       : 'M 4,8 h 5 v -3 h 6 v 3 h 5 v 11 h -16 z'; // RJ45 (Copper)
-      
+
     return `
       <div style="display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer;" 
            title="${titleText}"
@@ -1544,7 +1559,7 @@ function renderSwitch(sw) {
     const label = colDef.getLabel ? colDef.getLabel() : colDef.label;
     const savedWidth = columnWidths[colId];
     const styleWidth = savedWidth ? `width: ${savedWidth}px;` : (colDef.thStyle || '');
-    
+
     return `<th draggable="true"
                 ondragstart="handleDragStart(event, '${colId}')"
                 ondragover="handleDragOver(event)"
@@ -1568,10 +1583,10 @@ function renderSwitch(sw) {
       const tdTitle = colDef.tdTitleFn ? colDef.tdTitleFn(p) : (colDef.tdTitle || '');
       const classAttr = tdClass ? `class="${tdClass}"` : '';
       const titleAttr = tdTitle ? `title="${tdTitle}"` : '';
-      
+
       return `<td ${classAttr} ${titleAttr}>${content}</td>`;
     }).join('');
-    return `<tr>${cells}</tr>`;
+    return `<tr >${cells}</tr>`;
   }).join('');
 
   const errorBlock = sw.error ? `<div class="error-card">Error: ${sw.error}</div>` : '';
@@ -1614,7 +1629,7 @@ function renderSwitch(sw) {
         </h4>
         <span class="mac-time-${sw.ip}" style="font-size: 10px; color: #8b949e;">Last Scraped: ${lastScrapedStr}</span>
       </div>
-      
+
       <div class="mac-content-${sw.ip}" style="display: ${displayStyle}; margin-top: 12px;">
         <div style="display: flex; justify-content: flex-end; margin-bottom: 10px;">
           <button class="mac-refresh-btn-${sw.ip}" onclick="manualRefreshMac('${sw.ip}')" style="background: #21262d; border: 1px solid #30363d; border-radius: 6px; padding: 6px 12px; color: #c9d1d9; font-size: 11px; font-weight: 600; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; gap: 6px;" onmouseover="this.style.background='#30363d'; this.style.borderColor='#8b949e';" onmouseout="this.style.background='#21262d'; this.style.borderColor='#30363d';">
@@ -1677,7 +1692,7 @@ function renderSwitch(sw) {
           <span>📁 IGMP Multicast Groups (<span class="igmp-count-${sw.ip}">${igmpCount} entries</span>)</span>
         </h4>
       </div>
-      
+
       <div class="igmp-content-${sw.ip}" style="display: ${igmpDisplayStyle}; margin-top: 12px;">
         <div style="border: 1px solid #30363d; border-radius: 8px; background: #0d1117; overflow: hidden; box-shadow: inset 0 2px 4px rgba(0,0,0,0.5);">
           <table style="width: 100%; border-collapse: collapse; font-size: 11px; text-align: left;">
@@ -1710,10 +1725,10 @@ function renderSwitch(sw) {
           </span>
         </div>
       </div>
-      
+
       <!-- Port Graphic -->
       ${portBar}
-      
+
       <div class="meta">${sw.model || ''}</div>
     </div>
     <div class="device-bar">
@@ -1754,7 +1769,7 @@ async function updateDashboard() {
       liveText.textContent = 'No nodes';
       return;
     }
-    
+
     // Save scroll position and height of active MAC tables before recreating elements
     data.forEach(sw => {
       const container = document.querySelector(`.mac-scroll-container-${CSS.escape(sw.ip)}`);
@@ -1770,7 +1785,7 @@ async function updateDashboard() {
 
     app.className = 'switches';
     app.innerHTML = data.map(renderSwitch).join('');
-    
+
     // Initialize states and render active MAC tables
     data.forEach(sw => {
       const state = getMacState(sw.ip);
@@ -1809,20 +1824,20 @@ function openGraph(ip, port, name, label, totalTx = 0, totalRx = 0) {
   currentGraphPort = port;
   currentGraphSwitchName = name;
   currentGraphPortLabel = label;
-  
+
   document.getElementById('graph-title').textContent = label + ' Speed (' + name + ')';
   document.getElementById('graph-overlay').classList.add('open');
-  
+
   // Update cumulative traffic display
   document.getElementById('graph-total-tx').innerHTML = `${totalTx.toLocaleString()} bytes <span style="font-weight:400;color:#8b949e">(${formatBytes(totalTx)})</span>`;
   document.getElementById('graph-total-rx').innerHTML = `${totalRx.toLocaleString()} bytes <span style="font-weight:400;color:#8b949e">(${formatBytes(totalRx)})</span>`;
-  
+
   setGraphRange(currentGraphRange); // trigger render
 }
 
 function setGraphRange(range) {
   currentGraphRange = range;
-  
+
   // Update Active Tab Button styling
   document.querySelectorAll('.graph-tab-btn').forEach(btn => btn.classList.remove('active'));
   if (range === 'live') {
@@ -1835,7 +1850,7 @@ function setGraphRange(range) {
     document.getElementById('tab-24h').classList.add('active');
     document.getElementById('graph-sub').textContent = 'Last 24 hours speed history (15-minute averages)';
   }
-  
+
   renderGraph(currentGraphIp, currentGraphPort);
 }
 
@@ -1856,7 +1871,7 @@ function closeGraph() {
 function toggleMaximizeGraph() {
   const box = document.getElementById('graph-box');
   box.classList.toggle('maximized');
-  
+
   const btn = document.getElementById('graph-maximize-btn');
   if (box.classList.contains('maximized')) {
     btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M5.5 1.5a.5.5 0 0 0-1 0v2h-2a.5.5 0 0 0 0 1h2.5a.5.5 0 0 0 .5-.5v-2.5zM11.5 1.5a.5.5 0 0 0-1 0v2.5a.5.5 0 0 0 .5.5h2.5a.5.5 0 0 0 0-1h-2v-2zM4.5 11.5v2a.5.5 0 0 0 1 0v-2.5a.5.5 0 0 0-.5-.5h-2.5a.5.5 0 0 0 0 1h2zM12.5 11.5h-2a.5.5 0 0 0-.5.5v2.5a.5.5 0 0 0 1 0v-2h2a.5.5 0 0 0 0-1z"/></svg>`;
@@ -1865,7 +1880,7 @@ function toggleMaximizeGraph() {
     btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 1a.5.5 0 0 0-.5.5v3a.5.5 0 0 0 1 0v-2h2a.5.5 0 0 0 0-1h-2.5zM11.5 1a.5.5 0 0 0 0 1h2v2a.5.5 0 0 0 1 0v-3a.5.5 0 0 0-.5-.5h-2.5zM1 11.5a.5.5 0 0 0 .5.5h2a.5.5 0 0 0 0-1h-2v-2a.5.5 0 0 0-1 0v3zM14 11.5a.5.5 0 0 0-.5-.5h-2a.5.5 0 0 0 0 1h2v2a.5.5 0 0 0 1 0v-3z"/></svg>`;
     btn.title = "Toggle Fullscreen";
   }
-  
+
   if (currentGraphIp && currentGraphPort) {
     renderGraph(currentGraphIp, currentGraphPort);
   }
@@ -1969,7 +1984,7 @@ function renderGraph(ip, port) {
         const x = toX(i).toFixed(1);
         const yTx = toY(txPoints[i]).toFixed(1);
         const yRx = toY(rxPoints[i]).toFixed(1);
-        
+
         if (i === 0) {
           txD += `M ${x} ${yTx}`;
           rxD += `M ${x} ${yRx}`;
@@ -1997,7 +2012,7 @@ function renderGraph(ip, port) {
             <stop offset="100%" stop-color="#3fb950" stop-opacity="0.0"/>
           </linearGradient>
         </defs>
-        
+
         <!-- Grid and Axes -->
         ${gridSvg}
         ${xTicksSvg}
@@ -2009,7 +2024,7 @@ function renderGraph(ip, port) {
         <!-- Line curves -->
         <path d="${txD}" fill="none" stroke="#58a6ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
         <path d="${rxD}" fill="none" stroke="#3fb950" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-        
+
         <!-- Legend labels -->
         <g transform="translate(${W - pad.right - 90}, ${pad.top + 5})">
           <rect x="0" y="0" width="12" height="12" fill="#58a6ff" rx="3"/>
@@ -2040,11 +2055,11 @@ function renderGraph(ip, port) {
         // Calculate index closest to mouse position
         const rectBounds = svg.getBoundingClientRect();
         const mouseX = e.clientX - rectBounds.left;
-        
+
         // Translate client mouseX to SVG internal coordinate W
         const internalX = (mouseX / rectBounds.width) * W;
         const relativeX = internalX - pad.left;
-        
+
         // Find index
         let idx = Math.round((relativeX / plotW) * (len - 1));
         if (idx < 0) idx = 0;
@@ -2084,7 +2099,7 @@ function renderGraph(ip, port) {
         const svgContainerRect = svg.parentElement.getBoundingClientRect();
         const tipX = e.clientX - svgContainerRect.left + 15;
         const tipY = e.clientY - svgContainerRect.top - 60;
-        
+
         tooltip.style.left = `${tipX}px`;
         tooltip.style.top = `${tipY}px`;
         tooltip.style.display = 'block';
@@ -2116,10 +2131,10 @@ function openTransceiver(ip, port, switchName) {
   const title = document.getElementById('transceiver-title');
   const sub = document.getElementById('transceiver-sub');
   const content = document.getElementById('transceiver-content');
-  
+
   title.textContent = `Port ${port} SFP+ Transceiver Status`;
   sub.textContent = `DDMI Diagnostics & Telemetry (${switchName})`;
-  
+
   // Show loading state
   content.innerHTML = `
     <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px; gap: 12px; color: #8b949e;">
@@ -2127,9 +2142,9 @@ function openTransceiver(ip, port, switchName) {
       <span>Fetching transceiver data from switch...</span>
     </div>
   `;
-  
+
   overlay.classList.add('open');
-  
+
   fetch(`/api/switches/${ip}/transceiver`)
     .then(r => {
       if (!r.ok) {
@@ -2157,11 +2172,11 @@ function renderTransceiverData(data, container) {
     const match = valStr.toString().match(/[-+]?[0-9]*\.?[0-9]+/);
     return match ? parseFloat(match[0]) : 0;
   }
-  
+
   const temp = parseVal(data.temperature);
   const volt = parseVal(data.voltage);
   const curr = parseVal(data.current);
-  
+
   let txDbm = -99;
   let rxDbm = -99;
   if (data.tx_power && !data.tx_power.includes('-inf')) {
@@ -2212,14 +2227,14 @@ function renderTransceiverData(data, container) {
         <div class="transceiver-item"><span class="label">Serial Number</span><span class="val">${(data.vendor_sn || 'Unknown').trim()}</span></div>
         <div class="transceiver-item"><span class="label">Date Code</span><span class="val">${data.date_code || 'Unknown'}</span></div>
       </div>
-      
+
       <!-- DDMI Real-Time Telemetry Card -->
       <div class="transceiver-card">
         <h4>
           <svg viewBox="0 0 24 24" style="width: 14px; height: 14px; fill: currentColor; display: inline-block; vertical-align: middle;"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h-2v-2h4v8zm0-10h-2V5h2v2z"/></svg>
           DDMI Diagnostics
         </h4>
-        
+
         <!-- Temperature -->
         <div class="telemetry-row">
           <div class="header-row">
@@ -2230,7 +2245,7 @@ function renderTransceiverData(data, container) {
             <div class="telemetry-bar-fill" style="width: ${tempPct}%; background: ${tempColor};"></div>
           </div>
         </div>
-        
+
         <!-- Voltage -->
         <div class="telemetry-row">
           <div class="header-row">
@@ -2241,7 +2256,7 @@ function renderTransceiverData(data, container) {
             <div class="telemetry-bar-fill" style="width: ${voltPct}%; background: ${voltColor};"></div>
           </div>
         </div>
-        
+
         <!-- Current -->
         <div class="telemetry-row">
           <div class="header-row">
@@ -2252,7 +2267,7 @@ function renderTransceiverData(data, container) {
             <div class="telemetry-bar-fill" style="width: ${currPct}%; background: ${currColor};"></div>
           </div>
         </div>
-        
+
         <!-- TX Power -->
         <div class="telemetry-row">
           <div class="header-row">
@@ -2263,7 +2278,7 @@ function renderTransceiverData(data, container) {
             <div class="telemetry-bar-fill" style="width: ${txPct}%; background: ${txColor};"></div>
           </div>
         </div>
-        
+
         <!-- RX Power -->
         <div class="telemetry-row">
           <div class="header-row">
@@ -2274,7 +2289,7 @@ function renderTransceiverData(data, container) {
             <div class="telemetry-bar-fill" style="width: ${rxPct}%; background: ${rxColor};"></div>
           </div>
         </div>
-        
+
         <div style="margin-top: 18px; padding: 10px; background: rgba(88,166,255,0.05); border: 1px solid rgba(88,166,255,0.15); border-radius: 6px; font-size: 11px; color: #8b949e; line-height: 1.4;">
           💡 Telemetry values are updated directly from the switch's internal SFP micro-controller registers using DDMI.
         </div>

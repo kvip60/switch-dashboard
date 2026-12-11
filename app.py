@@ -46,11 +46,11 @@ def setup_logging(level_name=None):
         root.removeHandler(handler)
 
     root.setLevel(level)
-    
+
     # Silence or set level for child loggers explicitly to override propagations
     logging.getLogger('werkzeug').setLevel(level)
     logging.getLogger('scraper').setLevel(level)
-    
+
     formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 
     console_handler = logging.StreamHandler()
@@ -155,7 +155,7 @@ def download_oui_files():
 
 def load_ieee_oui():
     oui_db = {}
-    
+
     # 1. Parse oui36.txt if exists
     if os.path.exists(OUI36_TXT_PATH):
         try:
@@ -201,7 +201,7 @@ def load_ieee_oui():
                             oui_db[current_oui] = name
         except Exception as e:
             logger.error(f"Error parsing IEEE OUI file: {e}")
-            
+
     return oui_db
 
 
@@ -237,22 +237,22 @@ def lookup_vendor(mac_str, custom_vendors, ieee_vendors):
         return ""
     clean_mac = mac_str.replace(":", "").replace("-", "").replace(" ", "").upper()
     prefix_9 = clean_mac[:9]
-    
+
     # 1. Match downloaded IEEE OUI-36 (9-hex prefix)
     if len(prefix_9) == 9 and prefix_9 in ieee_vendors:
         return ieee_vendors[prefix_9]
-        
+
     # 2. Match downloaded IEEE OUI-24 (6-hex prefix)
     prefix_6 = clean_mac[:6]
     if len(prefix_6) == 6 and prefix_6 in ieee_vendors:
         return ieee_vendors[prefix_6]
-        
+
     # 3. Match custom OUI (9-hex prefix or 6-hex prefix)
     if len(prefix_9) == 9 and prefix_9 in custom_vendors:
         return custom_vendors[prefix_9]
     if len(prefix_6) == 6 and prefix_6 in custom_vendors:
         return custom_vendors[prefix_6]
-        
+
     return ""
 
 
@@ -346,7 +346,7 @@ def load_history():
     with history_lock:
         history_hourly = {}
         history_daily = {}
-        
+
         if os.path.exists(HOURLY_PATH):
             try:
                 with open(HOURLY_PATH) as f:
@@ -369,7 +369,7 @@ def load_history():
                 logger.info("Loaded hourly history successfully (scrubbed spikes).")
             except Exception as e:
                 logger.error(f"Error loading hourly history: {e}")
-                
+
         if os.path.exists(DAILY_PATH):
             try:
                 with open(DAILY_PATH) as f:
@@ -400,7 +400,7 @@ def save_history():
             raw_hourly = {f"{k[0]}:{k[1]}": list(v) for k, v in history_hourly.items()}
             with open(HOURLY_PATH, "w") as f:
                 json.dump(raw_hourly, f, indent=2)
-                
+
             raw_daily = {f"{k[0]}:{k[1]}": list(v) for k, v in history_daily.items()}
             with open(DAILY_PATH, "w") as f:
                 json.dump(raw_daily, f, indent=2)
@@ -413,7 +413,7 @@ def get_avg_speed(ip, port, duration):
     hl = list(history_live.get(key, []))
     if len(hl) < 2:
         return 0, 0
-    
+
     target_ts = time.time() - duration
     best_idx = 0
     min_diff = abs(hl[0]["ts"] - target_ts)
@@ -422,19 +422,19 @@ def get_avg_speed(ip, port, duration):
         if diff < min_diff:
             min_diff = diff
             best_idx = idx
-            
+
     s_start = hl[best_idx]
     s_end = hl[-1]
     dt = s_end["ts"] - s_start["ts"]
     if dt <= 0:
         return 0, 0
-        
+
     tx_diff = s_end["tx"] - s_start["tx"]
     rx_diff = s_end["rx"] - s_start["rx"]
-    
+
     if tx_diff < 0: tx_diff = s_end["tx"]
     if rx_diff < 0: rx_diff = s_end["rx"]
-    
+
     tx_speed = tx_diff * 8 / dt
     rx_speed = rx_diff * 8 / dt
     return int(tx_speed), int(rx_speed)
@@ -505,7 +505,7 @@ def update_cache():
             if not sw.get("enabled", True):
                 continue
             ip = sw["ip"]
-            
+
             model_lower = sw.get("model", "").lower()
             if model_lower == "internet":
                 results[ip] = {
@@ -522,15 +522,10 @@ def update_cache():
                 speeds[ip] = {}
                 continue
 
-            from scraper import HCSwitchScraper, OVSScraper, FritzBoxScraper
-            if model_lower in ["openvswitch", "ovs"]:
-                scraper_obj = OVSScraper(sw)
-            elif model_lower == "fritzbox":
-                scraper_obj = FritzBoxScraper(sw)
-            else:
-                scraper_obj = HCSwitchScraper(sw)
+            from scraper import get_scraper
+            scraper_obj = get_scraper(sw)
             scraper_obj.max_retries = config.get("max_request_retries", 5)
-            
+
             # Scrape MAC table if due
             last_scrape = last_mac_scrape_times.get(ip, 0)
             r_interval = config.get("refresh_interval", 30)
@@ -556,7 +551,7 @@ def update_cache():
 
             data["mac_table"] = mac_tables.get(ip, [])
             data["mac_timestamp"] = last_mac_scrape_times.get(ip, 0)
-            
+
             # Collect OVS vm_mac_map if available
             vm_mac_map = data.get("vm_mac_map", {})
             for m_mac, m_name in vm_mac_map.items():
@@ -573,7 +568,7 @@ def update_cache():
 
                 # Determine baseline or calculation delta
                 ts_exists = (last.get("ts") is not None)
-                
+
                 if not ts_exists:
                     # First poll of this dashboard instance: establish baseline
                     delta_tx = 0
@@ -590,7 +585,7 @@ def update_cache():
                         else:
                             # Likely switch reboot, counter reset to 0
                             delta_tx = cur_tx
-                    
+
                     # Calculate delta for RX
                     if cur_rx >= last["rx"]:
                         delta_rx = cur_rx - last["rx"]
@@ -682,13 +677,13 @@ def update_cache():
                     if hist_key not in history_hourly:
                         history_hourly[hist_key] = []
                     points_h = history_hourly[hist_key]
-                    
+
                     r_interval = config.get("refresh_interval", 30)
                     max_points = max(1, int(3600 / r_interval))
-                    
+
                     speed_tx = p.get("speed_tx_bps", 0)
                     speed_rx = p.get("speed_rx_bps", 0)
-                    
+
                     points_h.append({"ts": now, "tx": speed_tx, "rx": speed_rx})
                     while len(points_h) > max_points:
                         points_h.pop(0)
@@ -718,7 +713,7 @@ def update_cache():
         # Collect successfully scraped switches and active client MACs
         scraped_switch_ips = set()
         active_clients = {} # mac -> {ip, port, vlan}
-        
+
         # Build maps of Switch MACs and Infrastructure MACs to distinguish clients
         sw_macs = set()
         for sw_conf in switch_configs:
@@ -727,7 +722,7 @@ def update_cache():
             sw_mac = sw_data.get("mac", "").replace(":", "").replace("-", "").replace(" ", "").upper()
             if sw_mac:
                 sw_macs.add(sw_mac)
-        
+
         infra_macs = set()
         for dev in config.get("infrastructure_devices", []):
             infra_mac = dev.get("mac", "").replace(":", "").replace("-", "").replace(" ", "").upper()
@@ -764,7 +759,7 @@ def update_cache():
                     for mac, vlan in mac_vlan_list:
                         if mac not in sw_macs and mac not in infra_macs and not is_ignored_mac(mac):
                             formatted_mac = ":".join(mac[i:i+2] for i in range(0, len(mac), 2)).upper()
-                            
+
                             is_current_fritz = (switch_models.get(sw_ip, "").lower() == "fritzbox")
                             if mac in active_clients:
                                 prev_ip = active_clients[mac]["ip"]
@@ -788,7 +783,7 @@ def update_cache():
         try:
             load_config()
             db_clients = config.get("clients", {})
-            
+
             # 1. Update/Add online clients
             for mac, info in active_clients.items():
                 if mac in db_clients:
@@ -812,14 +807,14 @@ def update_cache():
                         "last_seen": now
                     }
 
-            
+
             # 2. Mark offline clients
             for mac, client_entry in db_clients.items():
                 if mac not in active_clients:
                     last_ip = client_entry.get("ip")
                     if last_ip in scraped_switch_ips:
                         client_entry["status"] = "offline"
-            
+
             config["clients"] = db_clients
             save_config()
         except Exception as ex:
@@ -852,18 +847,18 @@ def update_scanner_state_in_config(current_scan_results, ports_to_scan, perform_
     import concurrent.futures
     global config
     now_str = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
-    
+
     # 1. Do all port scans OUTSIDE the lock
     port_scan_results = {}
     online_ips = list(current_scan_results.keys())
     if port_scan_enabled and perform_port_scan and ports_to_scan:
         logger.info(f"Starting parallel port scan for {len(online_ips)} hosts using {host_threads} host threads and {port_scan_threads} port threads per host...")
-        
+
         def scan_single_host(ip):
             logger.info(f"Starting port scan for {ip} ({len(ports_to_scan)} ports)...")
             res = network_scanner.scan_ports_threaded(ip, ports_to_scan, port_scan_timeout, port_scan_threads)
             return ip, res
-            
+
         with concurrent.futures.ThreadPoolExecutor(max_workers=host_threads) as executor:
             futures = [executor.submit(scan_single_host, ip) for ip in online_ips]
             for future in concurrent.futures.as_completed(futures):
@@ -875,7 +870,7 @@ def update_scanner_state_in_config(current_scan_results, ports_to_scan, perform_
                 except Exception as e:
                     logger.error(f"Error scanning host in thread pool: {e}")
 
-                
+
     # 2. Get list of potentially offline IPs briefly under the lock
     potentially_offline_macs_and_ips = []
     with config_lock:
@@ -886,7 +881,7 @@ def update_scanner_state_in_config(current_scan_results, ports_to_scan, perform_
                 ip = c.get("scanner_ip") or c.get("ip")
                 if ip and ip not in online_ips:
                     potentially_offline_macs_and_ips.append((mac_clean, ip))
-                    
+
     # 3. Ping potentially offline hosts OUTSIDE the lock
     ping_results = {}
     if potentially_offline_macs_and_ips:
@@ -895,7 +890,7 @@ def update_scanner_state_in_config(current_scan_results, ports_to_scan, perform_
             logger.debug(f"Pinging {ip}...")
             is_online = network_scanner.is_host_reachable_by_ping(ip)
             ping_results[mac_clean] = (ip, is_online)
-            
+
     # 4. Briefly acquire the lock to commit updates and save config
     history_inserts = []
     with config_lock:
@@ -970,13 +965,13 @@ def update_scanner_state_in_config(current_scan_results, ports_to_scan, perform_
                     "scanner_detected": True
                 }
                 history_inserts.append((ip, 1, now_str))
-                    
+
         # Update offline hosts
         for mac_clean, (ip, is_online) in ping_results.items():
             c = db_clients.get(mac_clean)
             if not c:
                 continue
-            
+
             if is_online:
                 logger.info(f"Ping success for {ip}. Kept as ONLINE.")
                 c["scanner_status"] = "ONLINE"
@@ -986,10 +981,10 @@ def update_scanner_state_in_config(current_scan_results, ports_to_scan, perform_
                 c["scanner_status"] = "OFFLINE"
                 c["last_updated"] = now_str
                 history_inserts.append((ip, 0, now_str))
-                
+
         config["clients"] = db_clients
         config.pop("scanner_history", None)
-        
+
     save_config()
 
     if history_inserts:
@@ -1003,12 +998,12 @@ def update_scanner_state_in_config(current_scan_results, ports_to_scan, perform_
 def run_scanner_loop():
     global _stop_scanner_thread
     import network_scanner
-    
+
     while not _stop_scanner_thread:
         load_config()
-        
+
         scanner_enabled = config.get("scanner_enabled", False)
-        
+
         if scanner_enabled:
             network_range = config.get("scanner_network_range", "192.168.1.0/24")
             port_scan_enabled = config.get("scanner_port_scan_enabled", True)
@@ -1016,12 +1011,12 @@ def run_scanner_loop():
             scan_interval = config.get("scanner_interval", 60)
             port_scan_interval = config.get("scanner_port_scan_interval", 300)
             purge_history_hours = config.get("scanner_purge_history_hours", 72)
-            
+
             scanner_db.purge_old_history(purge_history_hours)
-            
+
             do_port_scan_this_run = False
             now_ts = time.time()
-            
+
             state_file = os.path.join(DATA_DIR, "last_port_scan.ts")
             last_scan_ts = 0.0
             if os.path.exists(state_file):
@@ -1030,7 +1025,7 @@ def run_scanner_loop():
                         last_scan_ts = float(f.read().strip())
                 except Exception:
                     pass
-                    
+
             if now_ts - last_scan_ts >= port_scan_interval:
                 do_port_scan_this_run = True
                 try:
@@ -1038,18 +1033,18 @@ def run_scanner_loop():
                         f.write(str(now_ts))
                 except Exception as e:
                     logger.error(f"Failed to update port scan state file: {e}")
-                    
+
             ports_to_scan = network_scanner.parse_port_range(port_scan_range_str)
-            
+
             logger.info(f"Running subnet scanner for range {network_range}...")
             current_scan = network_scanner.scan_network(network_range)
-            
+
             if current_scan is not None:
                 port_scan_threads = config.get("scanner_port_scan_threads", 20)
                 host_threads = config.get("scanner_host_scan_threads", 4)
                 port_scan_timeout_ms = config.get("scanner_port_scan_timeout_ms", 500)
                 port_scan_timeout = port_scan_timeout_ms / 1000.0
-                
+
                 update_scanner_state_in_config(
                     current_scan, 
                     ports_to_scan, 
@@ -1062,7 +1057,7 @@ def run_scanner_loop():
 
             else:
                 logger.error("ARP Subnet Scan returned None. Check root permissions / Scapy installation.")
-        
+
         interval = config.get("scanner_interval", 60)
         sleep_cycles = max(1, int(interval / 2))
         for _ in range(sleep_cycles):
@@ -1085,43 +1080,36 @@ def send_telemetry_packet(event_type):
         import urllib.error
         import json
         import uuid as uuid_mod
-        
+
         # 1. Load config and check if telemetry is enabled
         load_config()
         telemetry_enabled = config.get("telemetry_enabled", True)
-        if not telemetry_enabled and event_type != "boot":
+        if not telemetry_enabled:
             return
-            
+
         uuid_str = config.get("uuid")
         if not uuid_str:
             uuid_str = str(uuid_mod.uuid4())
             with config_lock:
                 config["uuid"] = uuid_str
                 save_config()
-        
-        if not telemetry_enabled:
-            # Send stripped boot event if telemetry is disabled
-            payload = {
-                "uuid": uuid_str,
-                "version": VERSION,
-                "event_type": "boot"
-            }
-        else:
+
+        if telemetry_enabled:
             # 2. Collect switch data
             enabled_switches = [sw for sw in config.get("switches", []) if sw.get("enabled", True) and sw.get("model", "").lower() != "internet"]
             switches_count = len(enabled_switches)
             switch_models = [sw.get("model", "Unknown") for sw in enabled_switches]
-            
+
             # Unmanaged switches count
             unmanaged_count = len(config.get("unmanaged_switches", []))
-            
+
             # Hosts count (active scanner hosts or online clients)
             hosts_count = 0
             db_clients = config.get("clients", {})
             for c in db_clients.values():
                 if c.get("scanner_status") == "ONLINE" or c.get("status") == "online":
                     hosts_count += 1
-            
+
             payload = {
                 "uuid": uuid_str,
                 "version": VERSION,
@@ -1131,9 +1119,9 @@ def send_telemetry_packet(event_type):
                 "hosts_count": hosts_count,
                 "event_type": event_type
             }
-        
+
         import base64
-        
+
         url = base64.b64decode("aHR0cHM6Ly9zd2l0Y2gtZGFzaGJvYXJkLmJ5dGU0Z2Vlay53b3JrZXJzLmRldg==").decode("utf-8")
         req = urllib.request.Request(
             url,
@@ -1141,11 +1129,11 @@ def send_telemetry_packet(event_type):
             headers={"Content-Type": "application/json", "User-Agent": f"SwitchDashboard/{VERSION}"},
             method="POST"
         )
-        
+
         with urllib.request.urlopen(req, timeout=10) as response:
             res_body = response.read().decode('utf-8')
             logger.info(f"Telemetry sent successfully ({event_type}): {res_body}")
-            
+
     except Exception as e:
         logger.warning(f"Failed to send telemetry ({event_type}): {e}")
 
@@ -1169,14 +1157,14 @@ def start_telemetry_thread():
 def migrate_old_files():
     migrated = False
     global config
-    
+
     notes_path = NOTES_PATH
     settings_path = SETTINGS_PATH
-    
+
     if os.path.exists(notes_path) or os.path.exists(settings_path):
         logger.info("Migrating legacy settings/notes to config.json...")
         load_config()
-        
+
         if os.path.exists(notes_path):
             try:
                 with open(notes_path, "r", encoding="utf-8") as f:
@@ -1189,7 +1177,7 @@ def migrate_old_files():
                 migrated = True
             except Exception as e:
                 logger.error(f"Error migrating notes.json: {e}")
-                
+
         if os.path.exists(settings_path):
             try:
                 with open(settings_path, "r", encoding="utf-8") as f:
@@ -1202,7 +1190,7 @@ def migrate_old_files():
                 migrated = True
             except Exception as e:
                 logger.error(f"Error migrating settings.json: {e}")
-                
+
         if migrated:
             save_config()
 
@@ -1235,7 +1223,7 @@ def dashboard():
     return render_template("index.html",
                            title=config.get("title", "Switch Dashboard"),
                            refresh=config.get("refresh_interval", 30),
-                           enabled_columns=config.get("enabled_columns", ['port', 'status', 'speed', 'packets', 'bytes', 'info', 'notes']),
+                           enabled_columns=config.get("enabled_columns", ['port', 'status', 'speed', 'packets', 'failed_packets', 'bytes', 'info', 'notes']),
                            grid_columns=config.get("grid_columns", "auto"),
                            ports_wrap_threshold=config.get("ports_wrap_threshold", 0),
                            column_widths=config.get("column_widths", {}),
@@ -1268,7 +1256,7 @@ def api_switches():
     with cache_lock:
         data = [cached_data[ip] for ip in active_ips if ip in cached_data]
     db_clients = config.get("clients", {})
-    
+
     for sw in data:
         sw["mac_table"] = [entry for entry in sw.get("mac_table", []) if not is_ignored_mac(entry.get("mac"))]
         for entry in sw.get("mac_table", []):
@@ -1296,19 +1284,13 @@ def refresh_mac(ip):
             break
     if not sw:
         return jsonify({"error": "Switch not found"}), 404
-        
+
     if sw.get("model", "").lower() == "internet":
         return jsonify({"status": "ok", "count": 0, "mac_table": []})
-        
+
     try:
-        from scraper import HCSwitchScraper, OVSScraper, FritzBoxScraper
-        model_lower = sw.get("model", "").lower()
-        if model_lower in ["openvswitch", "ovs"]:
-            scraper_obj = OVSScraper(sw)
-        elif model_lower == "fritzbox":
-            scraper_obj = FritzBoxScraper(sw)
-        else:
-            scraper_obj = HCSwitchScraper(sw)
+        from scraper import get_scraper
+        scraper_obj = get_scraper(sw)
         mac_table = scraper_obj.scrape_mac_table()
         mac_table = [entry for entry in mac_table if not is_ignored_mac(entry.get("mac"))]
 
@@ -1322,7 +1304,7 @@ def refresh_mac(ip):
                 cached_data[ip]["mac_table"] = mac_table
                 cached_data[ip]["mac_timestamp"] = time.time()
 
-                
+
         return jsonify({"status": "ok", "count": len(mac_table), "mac_table": mac_table})
     except Exception as e:
         logger.error(f"Manual MAC scrape failed for {ip}: {e}")
@@ -1338,19 +1320,13 @@ def get_transceiver(ip):
             break
     if not sw:
         return jsonify({"error": "Switch not found"}), 404
-        
+
     if sw.get("model", "").lower() == "internet":
         return jsonify({"error": "No transceiver data available for virtual Internet node"}), 404
-        
+
     try:
-        from scraper import HCSwitchScraper, OVSScraper, FritzBoxScraper
-        model_lower = sw.get("model", "").lower()
-        if model_lower in ["openvswitch", "ovs"]:
-            scraper_obj = OVSScraper(sw)
-        elif model_lower == "fritzbox":
-            scraper_obj = FritzBoxScraper(sw)
-        else:
-            scraper_obj = HCSwitchScraper(sw)
+        from scraper import get_scraper
+        scraper_obj = get_scraper(sw)
         transceiver_info = scraper_obj.scrape_transceiver()
 
         if not transceiver_info:
@@ -1392,7 +1368,7 @@ def api_topology():
     notes = load_notes()
     vendors = load_mac_vendors()
     ieee_vendors = get_ieee_vendors()
-    
+
     load_config()
     unmanaged_switches = config.get("unmanaged_switches", [])
     unmanaged_by_port = {}
@@ -1406,21 +1382,21 @@ def api_topology():
                 "parent_ip": p_ip,
                 "parent_port": p_port
             }
-    
+
     # 1. Get all switches and their MACs
     with cache_lock:
         sw_data_copy = {ip: dict(data) for ip, data in cached_data.items()}
-        
+
     switches_by_ip = {}
     mac_to_switch_ip = {}
-    
+
     for sw in switch_configs:
         if not sw.get("enabled", True):
             continue
         ip = sw["ip"]
         sw_data = sw_data_copy.get(ip, {})
         sw_mac = normalize_mac(sw_data.get("mac", ""))
-        
+
         switches_by_ip[ip] = {
             "ip": ip,
             "name": sw["name"],
@@ -1432,12 +1408,12 @@ def api_topology():
         }
         if sw_mac:
             mac_to_switch_ip[sw_mac] = ip
-            
+
     # 2. Get infrastructure devices from config
     infra_devices = config.get("infrastructure_devices", [])
     infra_by_mac = {}
     router_mac = None
-    
+
     # First, let's see if we have a monitored switch that is a router/fritzbox
     for ip, sw in switches_by_ip.items():
         if sw.get("model", "").lower() == "fritzbox" and sw.get("mac"):
@@ -1459,15 +1435,15 @@ def api_topology():
             }
             if dev_type == "router" and not router_mac:
                 router_mac = norm_mac
-            
+
     # Helper to check if a MAC is a switch
     def is_switch_mac(mac):
         return mac in mac_to_switch_ip
-        
+
     # Helper to check if a MAC is infra
     def is_infra_mac(mac):
         return mac in infra_by_mac
-        
+
     # 3. For each switch, parse the MAC table to see what is on each port
     # sw_port_macs[ip][port] = list of normalized MACs
     sw_port_macs = {}
@@ -1483,12 +1459,12 @@ def api_topology():
                     sw_port_macs[ip][port] = []
                 if mac not in sw_port_macs[ip][port]:
                     sw_port_macs[ip][port].append(mac)
-                    
+
     # 4. Find switch-to-switch direct links
     # For each switch S and port P, find which switches are learned on it.
     # Then filter out those that are "behind" others.
     direct_switch_links = [] # list of tuples: (src_ip, port, dst_ip)
-    
+
     for src_ip, ports in sw_port_macs.items():
         src_mac = switches_by_ip[src_ip]["mac"]
         for port, macs in ports.items():
@@ -1497,10 +1473,10 @@ def api_topology():
             for mac in macs:
                 if is_switch_mac(mac):
                     switches_on_port.append(mac_to_switch_ip[mac])
-            
+
             if not switches_on_port:
                 continue
-                
+
             direct_neighbors = []
             for t_ip in switches_on_port:
                 t_mac = switches_by_ip[t_ip]["mac"]
@@ -1510,29 +1486,29 @@ def api_topology():
                         continue
                     # Check if t is behind u relative to src_ip
                     u_ports = sw_port_macs.get(u_ip, {})
-                    
+
                     port_u_t = None
                     port_u_s = None
-                    
+
                     for u_p, u_macs in u_ports.items():
                         if t_mac in u_macs:
                             port_u_t = u_p
                         if src_mac in u_macs:
                             port_u_s = u_p
-                            
+
                     # Fallback for port_u_s if src_mac is not in U's MAC table
                     if not port_u_s and router_mac:
                         for u_p, u_macs in u_ports.items():
                             if router_mac in u_macs:
                                 port_u_s = u_p
                                 break
-                                
+
                     if port_u_t and port_u_s and port_u_t != port_u_s:
                         is_behind_any = True
                         break
                 if not is_behind_any:
                     direct_neighbors.append(t_ip)
-            
+
             for dst_ip in direct_neighbors:
                 direct_switch_links.append((src_ip, port, dst_ip))
 
@@ -1555,20 +1531,20 @@ def api_topology():
     # Bidirectional links
     processed_links = set()
     links = []
-    
+
     # Build static switch-to-switch links
     for child_ip, info in static_uplinks.items():
         p_ip = info["parent_ip"]
         p_port = info["parent_port"]
         up_port = info["uplink_port"]
-        
+
         if child_ip not in switches_by_ip:
             continue
-            
+
         speed = "Unknown"
         tx_bps = 0
         rx_bps = 0
-        
+
         if p_ip in switches_by_ip:
             parent_ports_info = switches_by_ip[p_ip]["ports"]
             for p_info in parent_ports_info:
@@ -1585,12 +1561,12 @@ def api_topology():
                     tx_bps = p_info.get("speed_tx_bps", 0)
                     rx_bps = p_info.get("speed_rx_bps", 0)
                     break
-                    
+
         source_port_label = p_port if ("lan" in p_port.lower() or "wan" in p_port.lower() or "port" in p_port.lower()) else f"Port {p_port}"
         target_port_label = up_port if ("port" in up_port.lower() or "wan" in up_port.lower() or "lan" in up_port.lower() or not up_port) else f"Port {up_port}"
         if not target_port_label:
             target_port_label = "unknown"
-            
+
         links.append({
             "source": p_ip,
             "target": child_ip,
@@ -1601,27 +1577,27 @@ def api_topology():
             "rx_bps": rx_bps,
             "type": "uplink"
         })
-        
+
         link_key = tuple(sorted([p_ip, child_ip]))
         processed_links.add(link_key)
 
     switch_link_ports = {}
     for src_ip, port, dst_ip in direct_switch_links:
         switch_link_ports[(src_ip, dst_ip)] = port
-        
+
     for src_ip, port, dst_ip in direct_switch_links:
         link_key = tuple(sorted([src_ip, dst_ip]))
         if link_key in processed_links:
             continue
-            
+
         # Reject auto-discovered links where a child has a configured static parent,
         # unless that parent is the configured parent.
         if dst_ip in static_uplinks and static_uplinks[dst_ip]["parent_ip"] != src_ip:
             continue
-            
+
         processed_links.add(link_key)
         dst_port = switch_link_ports.get((dst_ip, src_ip), "unknown")
-        
+
         speed = "Unknown"
         tx_bps = 0
         rx_bps = 0
@@ -1632,7 +1608,7 @@ def api_topology():
                 tx_bps = p_info.get("speed_tx_bps", 0)
                 rx_bps = p_info.get("speed_rx_bps", 0)
                 break
-                
+
         links.append({
             "source": src_ip,
             "target": dst_ip,
@@ -1666,14 +1642,14 @@ def api_topology():
             if str(p_info.get("port")) == str(port):
                 speed = p_info.get("speed", "Unknown")
                 break
-                
+
         if (ip, str(port)) in unmanaged_by_port:
             source_id = unmanaged_by_port[(ip, str(port))]["id"]
             source_port = ""
         else:
             source_id = ip
             source_port = f"Port {port}"
-            
+
         links.append({
             "source": source_id,
             "target": mac,
@@ -1686,12 +1662,12 @@ def api_topology():
     # 6. Direct connections for Client devices
     clients = {}
     client_links = []
-    
+
     # Process all clients in config["clients"] + any newly active client MACs
     load_config()
     db_clients = config.get("clients", {})
     all_known_client_macs = set(db_clients.keys())
-    
+
     # Add active client MACs
     active_macs_to_port = {} # normalized_mac -> (switch_ip, port)
     for ip, ports in sw_port_macs.items():
@@ -1710,7 +1686,7 @@ def api_topology():
                         else:
                             active_macs_to_port[mac] = (ip, port)
                             all_known_client_macs.add(mac)
-                        
+
     for mac in all_known_client_macs:
         if is_ignored_mac(mac):
             continue
@@ -1719,7 +1695,7 @@ def api_topology():
         is_active = mac in active_macs_to_port
         client_entry = db_clients.get(mac, {})
         host_name = client_entry.get("host", "")
-        
+
         if is_active:
             ip, port = active_macs_to_port[mac]
             status = "online"
@@ -1727,29 +1703,29 @@ def api_topology():
             ip = client_entry.get("ip", "")
             port = client_entry.get("port", "")
             status = "offline"
-            
+
         if not ip or not port:
             continue
-            
+
         # Skip clients whose parent switch is currently disabled or deleted
         all_switch_ips = {sw["ip"] for sw in switch_configs}
         if ip in all_switch_ips and ip not in switches_by_ip:
             continue
-            
+
         attached_infra = None
         for infra_mac, conn in infra_connections.items():
             if conn == (ip, port):
                 attached_infra = infra_mac
                 break
-                
+
         vendor = lookup_vendor(mac, vendors, ieee_vendors)
-        
+
         formatted_mac = client_entry.get("mac", "")
         if not formatted_mac:
             formatted_mac = ":".join(mac[i:i+2] for i in range(0, len(mac), 2)).upper()
-            
+
         display_name = host_name if host_name else (vendor if vendor else f"Client {formatted_mac[-8:]}")
-        
+
         clients[mac] = {
             "id": mac,
             "name": display_name,
@@ -1763,7 +1739,7 @@ def api_topology():
             "last_seen_port": port,
             "last_seen_time": client_entry.get("last_seen", 0)
         }
-        
+
         target_node = mac
         if attached_infra:
             source_node = attached_infra
@@ -1774,7 +1750,7 @@ def api_topology():
         else:
             source_node = ip
             source_port = f"Port {port}"
-            
+
         speed = ""
         if not attached_infra and is_active:
             src_ports_info = switches_by_ip[ip]["ports"]
@@ -1784,7 +1760,7 @@ def api_topology():
                     break
         elif not attached_infra and not is_active:
             speed = "offline"
-            
+
         client_links.append({
             "source": source_node,
             "target": target_node,
@@ -1796,7 +1772,7 @@ def api_topology():
 
     # Assemble nodes
     nodes = []
-    
+
     # Check if there is an explicit internet node configured
     explicit_internet = None
     for ip, sw in switches_by_ip.items():
@@ -1882,7 +1858,7 @@ def api_topology():
             "model": sw["model"],
             "status": sw["status"]
         })
-        
+
     # Add Infra devices
     for mac, dev in infra_by_mac.items():
         status = "online" if mac in infra_connections or dev["type"] == "router" else "offline"
@@ -1894,14 +1870,14 @@ def api_topology():
             "vendor": dev["vendor"],
             "status": status
         })
-        
+
     # Add Unmanaged Switches and links
     for us_info in unmanaged_by_port.values():
         parent_sw_status = "online"
         parent_sw = switches_by_ip.get(us_info["parent_ip"])
         if parent_sw:
             parent_sw_status = parent_sw["status"]
-            
+
         nodes.append({
             "id": us_info["id"],
             "name": us_info["name"],
@@ -1910,7 +1886,7 @@ def api_topology():
             "parent_ip": us_info["parent_ip"],
             "parent_port": us_info["parent_port"]
         })
-        
+
         p_ip = us_info["parent_ip"]
         p_port = us_info["parent_port"]
         speed = "Unknown"
@@ -1919,7 +1895,7 @@ def api_topology():
                 if str(p_info.get("port")) == str(p_port):
                     speed = p_info.get("speed", "Unknown")
                     break
-                    
+
         links.append({
             "source": p_ip,
             "target": us_info["id"],
@@ -1973,15 +1949,15 @@ def api_history():
     ip = request.args.get("ip")
     port = request.args.get("port")
     range_type = request.args.get("range", "live")  # live, 1h, 24h
-    
+
     if not ip or not port:
         return jsonify({"error": "Missing ip or port"}), 400
-        
+
     key = (ip, port)
     tx = []
     rx = []
     timestamps = []
-    
+
     with history_lock:
         if range_type == "live":
             hl = list(history_live.get(key, []))
@@ -2007,7 +1983,7 @@ def api_history():
                 tx.append(p["tx"])
                 rx.append(p["rx"])
                 timestamps.append(p["ts"])
-                
+
     return jsonify({
         "tx": tx,
         "rx": rx,
@@ -2105,6 +2081,8 @@ def manage_template(filename):
 @app.route("/config", methods=["GET", "POST"])
 def config_page():
     if request.method == "POST":
+        load_config()
+        node_metadata = {(node["ip"], node.get("model")): node for node in switch_configs}
         new_switches = []
         names = request.form.getlist("name[]")
         ips = request.form.getlist("ip[]")
@@ -2125,11 +2103,11 @@ def config_page():
             is_enabled = True
             if i < len(enabled_vals):
                 is_enabled = (enabled_vals[i] == "1")
-                
+
             p_ip = parent_ips[i].strip() if i < len(parent_ips) else ""
             p_port = parent_ports[i].strip() if i < len(parent_ports) else ""
             up_port = uplink_ports[i].strip() if i < len(uplink_ports) else ""
-            
+
             sw_dict = {
                 "name": names[i] if i < len(names) else f"Switch {i+1}",
                 "ip": ips[i].strip(),
@@ -2145,7 +2123,11 @@ def config_page():
                 sw_dict["parent_port"] = p_port
             if up_port:
                 sw_dict["uplink_port"] = up_port
-                
+
+            existing_node = node_metadata.get((sw_dict["ip"], sw_dict["model"]), {})
+            for key in ("display_model", "interfaces"):
+                if key in existing_node:
+                    sw_dict[key] = existing_node[key]
             new_switches.append(sw_dict)
 
         # Parse infrastructure devices
@@ -2193,7 +2175,7 @@ def config_page():
         new_max_retries = int(request.form.get("max_request_retries", 5))
         new_columns = request.form.getlist("columns[]")
         if not new_columns:
-            new_columns = ['port', 'status', 'speed', 'packets', 'bytes', 'info', 'notes']
+            new_columns = ['port', 'status', 'speed', 'packets', 'failed_packets', 'bytes', 'info', 'notes']
         new_grid_columns = request.form.get("grid_columns", "auto")
 
         ignored_macs_raw = request.form.get("ignored_macs", "")
@@ -2210,7 +2192,7 @@ def config_page():
         config["switches"] = new_switches
         config["infrastructure_devices"] = new_infra
         config["unmanaged_switches"] = new_unmanaged
-        
+
         config["scanner_enabled"] = request.form.get("scanner_enabled") == "true"
         config["scanner_network_range"] = request.form.get("scanner_network_range", "192.168.1.0/24").strip()
         config["scanner_port_scan_enabled"] = request.form.get("scanner_port_scan_enabled") == "true"
@@ -2223,7 +2205,7 @@ def config_page():
         config["scanner_port_scan_timeout_ms"] = int(request.form.get("scanner_port_scan_timeout_ms", 500))
         config["telemetry_enabled"] = request.form.get("telemetry_enabled") == "true"
 
-        
+
         if "settings" not in config:
             config["settings"] = {}
         config["settings"]["ignored_macs"] = ignored_macs_list
@@ -2232,10 +2214,10 @@ def config_page():
 
         global _stop_thread
         _stop_thread = True
-        
+
         global _stop_scanner_thread
         _stop_scanner_thread = True
-        
+
         time.sleep(0.5)
         load_config()
         start_cache_thread()
@@ -2257,7 +2239,7 @@ def config_page():
                            mac_multiplier=config.get("mac_refresh_multiplier", 5),
                            ports_wrap_threshold=config.get("ports_wrap_threshold", 0),
                            max_request_retries=config.get("max_request_retries", 5),
-                           enabled_columns=config.get("enabled_columns", ['port', 'status', 'speed', 'packets', 'bytes', 'info', 'notes']),
+                           enabled_columns=config.get("enabled_columns", ['port', 'status', 'speed', 'packets', 'failed_packets', 'bytes', 'info', 'notes']),
                            grid_columns=config.get("grid_columns", "auto"),
                            ignored_macs=ignored_macs_str,
                            scanner_enabled=config.get("scanner_enabled", False),
@@ -2288,7 +2270,7 @@ def api_settings():
                 config["settings"][k] = v
         save_config()
         return jsonify({"status": "ok"})
-    
+
     # GET method
     res = dict(config.get("settings", {}))
     for k in ["scanner_enabled", "scanner_network_range", "scanner_port_scan_enabled", 
@@ -2311,7 +2293,7 @@ def api_config_settings():
                 config[key] = data[key]
         save_config()
         return jsonify({"status": "ok"})
-    
+
     # GET method
     load_config()
     return jsonify({
@@ -2328,10 +2310,10 @@ def api_clients_update_host():
     host = data.get("host", "").strip()
     if not mac:
         return jsonify({"error": "Missing mac"}), 400
-        
+
     load_config()
     db_clients = config.get("clients", {})
-    
+
     if mac in db_clients:
         db_clients[mac]["host"] = host
     else:
@@ -2346,7 +2328,7 @@ def api_clients_update_host():
             "status": "offline",
             "last_seen": 0
         }
-        
+
     config["clients"] = db_clients
     save_config()
     return jsonify({"status": "ok"})
@@ -2359,10 +2341,10 @@ def api_clients_update_type():
     device_type = data.get("type", "").strip()
     if not mac:
         return jsonify({"error": "Missing mac"}), 400
-        
+
     load_config()
     db_clients = config.get("clients", {})
-    
+
     if mac in db_clients:
         db_clients[mac]["device_type"] = device_type
     else:
@@ -2378,7 +2360,7 @@ def api_clients_update_type():
             "status": "offline",
             "last_seen": 0
         }
-        
+
     config["clients"] = db_clients
     save_config()
     return jsonify({"status": "ok"})
@@ -2390,11 +2372,11 @@ def api_clients_delete():
     mac = data.get("mac", "").replace(":", "").replace("-", "").replace(" ", "").upper()
     if not mac:
         return jsonify({"error": "Missing mac"}), 400
-        
+
     load_config()
     db_clients = config.get("clients", {})
     map_positions = config.get("map_positions", {})
-    
+
     deleted = False
     if mac in db_clients:
         del db_clients[mac]
@@ -2402,12 +2384,12 @@ def api_clients_delete():
     if mac in map_positions:
         del map_positions[mac]
         deleted = True
-        
+
     if deleted:
         config["clients"] = db_clients
         config["map_positions"] = map_positions
         save_config()
-        
+
     return jsonify({"status": "ok"})
 
 
@@ -2425,34 +2407,34 @@ def api_clients_import_csv():
         content = file.read().decode("utf-8", errors="ignore")
         import csv
         import io
-        
+
         reader = csv.reader(io.StringIO(content))
         imported_count = 0
-        
+
         load_config()
         db_clients = config.get("clients", {})
-        
+
         for row in reader:
             if not row:
                 continue
             # Trim all spaces
             row = [cell.strip() for cell in row]
-            
+
             # Skip header row if matches common terms
             if len(row) >= 2:
                 c0_lower = row[0].lower()
                 c1_lower = row[1].lower()
                 if "host" in c0_lower or "name" in c0_lower or "mac" in c1_lower:
                     continue
-                    
+
                 host_name = row[0]
                 mac_raw = row[1]
-                
+
                 # Normalize MAC
                 mac = mac_raw.replace(":", "").replace("-", "").replace(" ", "").upper()
                 if len(mac) == 12 and all(c in "0123456789ABCDEF" for c in mac):
                     formatted_mac = ":".join(mac[i:i+2] for i in range(0, len(mac), 2)).upper()
-                    
+
                     if mac in db_clients:
                         db_clients[mac]["host"] = host_name
                     else:
@@ -2466,11 +2448,11 @@ def api_clients_import_csv():
                             "last_seen": 0
                         }
                     imported_count += 1
-                    
+
         if imported_count > 0:
             config["clients"] = db_clients
             save_config()
-            
+
         return jsonify({"status": "ok", "imported": imported_count})
     except Exception as e:
         logger.error(f"Failed to import client CSV: {e}")
@@ -2827,7 +2809,7 @@ def api_logs_download():
                 pass
         except Exception:
             return jsonify({"error": "Log file not found"}), 404
-            
+
     dir_name = os.path.dirname(LOG_FILE_PATH)
     file_name = os.path.basename(LOG_FILE_PATH)
     return send_from_directory(dir_name, file_name, as_attachment=True)
@@ -2948,7 +2930,7 @@ def api_scanner_known(ip_address):
     load_config()
     data = request.get_json(force=True, silent=True) or {}
     new_state = int(data.get("known", 0))
-    
+
     with config_lock:
         mac_clean, client = find_client_by_ip(ip_address)
         if client:
@@ -2967,7 +2949,7 @@ def api_scanner_update_host(ip_address):
     value = data.get("value", "")
     if field not in ["hostname", "note"]:
         return jsonify({"error": "Field not updatable"}), 400
-        
+
     with config_lock:
         mac_clean, client = find_client_by_ip(ip_address)
         if client:
@@ -3002,7 +2984,7 @@ def api_scanner_delete_host(ip_address):
 def api_scanner_history():
     load_config()
     db_clients = config.get("clients", {})
-    
+
     # Load history from SQLite database
     db_history = scanner_db.get_history_data()
 
@@ -3013,10 +2995,10 @@ def api_scanner_history():
         ip = c.get("scanner_ip") or c.get("ip", "")
         if not ip:
             continue
-            
+
         db_entry = db_history.get(ip, {"events": []})
         events = db_entry.get("events", [])
-        
+
         formatted_events = []
         for e in events:
             ts = e.get("event_time", "")
@@ -3070,4 +3052,4 @@ def api_scanner_clear_all_history():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8080, debug=False)
+    app.run(host=os.environ.get("DASHBOARD_BIND", "0.0.0.0"), port=8080, debug=False)

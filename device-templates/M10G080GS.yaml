@@ -1,0 +1,25 @@
+# Requires m10g080gs.py and the scraper.py hooks supplied with this template.
+# Verified against a physical M10G080GS running firmware 1.1.1.29.
+model: "M10G080GS"
+manufacturer: "YuLinca"
+driver: "m10g080gs_json"
+login:
+  required: true
+  type: "rsa_pkcs1_v1_5"
+  info_url: "/cgi/get.cgi?cmd=home_login"
+  url: "/cgi/set.cgi?cmd=home_loginAuth"
+  status_url: "/cgi/get.cgi?cmd=home_loginStatus"
+device_info:
+  url: "/cgi/get.cgi?cmd=sys_sysinfo"
+ports:
+  url: "/cgi/get.cgi?cmd=port_port"
+statistics:
+  url: "/cgi/get.cgi?cmd=port_cnt"
+dhcp_snooping:
+  url: "/cgi/get.cgi?cmd=ds_prop"
+igmp:
+  url: "/cgi/get.cgi?cmd=mcast_igmpProp"
+jumbo_frame:
+  url: "/cgi/get.cgi?cmd=port_jumbo"
+mac_table:
+  url: "/cgi/get.cgi?cmd=mac_miscStatus"

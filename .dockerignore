@@ -1,0 +1,11 @@
+*
+!*.py
+!requirements.txt
+!device_types.yaml
+!mac_vendors.txt
+!device-templates/
+!device-templates/**
+!static/
+!static/**
+!templates/
+!templates/**

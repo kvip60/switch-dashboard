@@ -34,13 +34,6 @@ statistics:
     tx_bytes: ["txbytes", "tx byte", "tx_octet", "tx octet", "txgoodbytes", "tx_bytes", "txbytes", "tx good bytes"]
     rx_bytes: ["rxbytes", "rx byte", "rx_octet", "rx octet", "rxgoodbytes", "rx_bytes", "rxbytes", "rx good bytes"]
 
-# DHCP Snooping Status
-dhcp_snooping:
-  url: "/dhcp_snooping.cgi?page=dump"
-  enable_input_name: "enable_dhcpsnp"
-  ports_form_action: "page=static"
-  trust_checkbox_class: "chkp"
-
 # IGMP Snooping Groups Table
 igmp:
   url: "/igmp.cgi?page=dump"

@@ -49,11 +49,11 @@ class HCSwitchScraper:
     def _open_request_with_retry(self, req, timeout=45, max_retries=5, retry_delay=3):
         # Enforce spacing between sequential uIP HTTP requests
         time.sleep(0.5)
-        
+
         # Use instance-specific max_retries if set
         configured_retries = getattr(self, "max_retries", max_retries)
         attempts = max(1, configured_retries)
-        
+
         for attempt in range(1, attempts + 1):
             try:
                 if self._opener:
@@ -64,14 +64,14 @@ class HCSwitchScraper:
                     return urllib.request.urlopen(req, timeout=timeout)
             except Exception as e:
                 url_str = req if isinstance(req, str) else (req.full_url if hasattr(req, 'full_url') else str(req))
-                
+
                 # If it's a 404 Not Found error, do not retry
                 if isinstance(e, urllib.error.HTTPError) and e.code == 404:
                     logger.debug(f"[_open_request_with_retry] HTTP 404 received for {url_str}. Skipping retries.")
                     raise e
-                    
+
                 logger.warning(f"[_open_request_with_retry] Attempt {attempt}/{attempts} failed for {url_str}: {e}")
-                
+
                 # Check if this is a POST request and we want to fall back to raw socket
                 if isinstance(req, urllib.request.Request) and req.data is not None:
                     try:
@@ -79,7 +79,7 @@ class HCSwitchScraper:
                         return self._raw_socket_fallback(req, timeout=15)
                     except Exception as ex:
                         logger.error(f"[_open_request_with_retry] Raw socket fallback also failed: {ex}")
-                
+
                 if attempt < attempts:
                     time.sleep(retry_delay)
                 else:
@@ -88,54 +88,54 @@ class HCSwitchScraper:
     def _raw_socket_fallback(self, req, timeout=15):
         import socket
         import urllib.parse
-        
+
         url_parsed = urllib.parse.urlparse(req.full_url)
         path = url_parsed.path
         if url_parsed.query:
             path += '?' + url_parsed.query
-            
+
         method = req.get_method()
-        
+
         # Ensure cookies are added to headers if cj is present
         if self._cj:
             self._cj.add_cookie_header(req)
-            
+
         headers_dict = {}
         for name, val in req.header_items():
             headers_dict[name.title()] = val
         for name, val in req.unredirected_hdrs.items():
             headers_dict[name.title()] = val
-            
+
         if req.data and 'Content-Length' not in headers_dict:
             headers_dict['Content-Length'] = str(len(req.data))
-            
+
         if 'User-Agent' not in headers_dict:
             headers_dict['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-            
+
         headers_dict['Connection'] = 'close'
-        
+
         req_lines = [f'{method} {path} HTTP/1.1']
         if 'Host' not in headers_dict:
             headers_dict['Host'] = url_parsed.netloc
-            
+
         for name, val in headers_dict.items():
             req_lines.append(f'{name}: {val}')
-            
+
         req_bytes = '\r\n'.join(req_lines).encode('utf-8') + b'\r\n\r\n'
         if req.data:
             req_bytes += req.data
-            
+
         host_port = url_parsed.netloc.split(':')
         host = host_port[0]
         port = int(host_port[1]) if len(host_port) > 1 else 80
-        
+
         logger.info(f"[_raw_socket_fallback] Sending raw socket request to {host}:{port} ({method} {path})...")
-        
+
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(timeout)
         s.connect((host, port))
         s.sendall(req_bytes)
-        
+
         response_parts = []
         while True:
             chunk = s.recv(4096)
@@ -143,20 +143,20 @@ class HCSwitchScraper:
                 break
             response_parts.append(chunk)
         s.close()
-        
+
         resp_bytes = b''.join(response_parts)
-        
+
         # Split headers and body
         parts = resp_bytes.split(b'\r\n\r\n', 1)
         header_part = parts[0]
         body_part = parts[1] if len(parts) > 1 else b''
-        
+
         # Parse status line and redirect headers
         header_lines = header_part.decode('latin-1').splitlines()
         status_line = header_lines[0] if header_lines else ""
-        
+
         logger.info(f"[_raw_socket_fallback] Raw socket request completed. Status: {status_line}")
-        
+
         resp_headers = {}
         for line in header_lines[1:]:
             line = line.strip()
@@ -165,7 +165,7 @@ class HCSwitchScraper:
             h_parts = line.split(':', 1)
             if len(h_parts) == 2:
                 resp_headers[h_parts[0].strip().lower()] = h_parts[1].strip()
-                
+
         # Handle Cookies if Set-Cookie is in response headers
         if self._cj:
             for line in header_lines[1:]:
@@ -188,7 +188,7 @@ class HCSwitchScraper:
                             )
                             self._cj.set_cookie(new_cookie)
                             logger.info(f"[_raw_socket_fallback] Extracted and stored cookie: {c_name}={c_val}")
-                            
+
         # Redirect URL logic (if redirect found, e.g. Location header)
         final_url = req.full_url
         if 'location' in resp_headers:
@@ -197,7 +197,7 @@ class HCSwitchScraper:
                 final_url = loc
             else:
                 final_url = f"http://{host}:{port}{loc}"
-                
+
         class RawSocketResponse:
             def __init__(self, body, url, headers):
                 self.body = body
@@ -207,22 +207,22 @@ class HCSwitchScraper:
                 return self.body
             def geturl(self):
                 return self.url
-                
+
         return RawSocketResponse(body_part, final_url, resp_headers)
 
     def _load_template(self):
         # Look for templates in DASHBOARD_DATA_DIR or local directory
         data_dir = os.environ.get("DASHBOARD_DATA_DIR", os.path.dirname(os.path.abspath(__file__)))
         templates_dir = os.path.join(data_dir, "device-templates")
-        
+
         template_name = f"{self.model}.yaml"
         template_path = os.path.join(templates_dir, template_name)
-        
+
         if not os.path.exists(template_path):
             # Fallback to local directory if not found in data_dir
             local_templates_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "device-templates")
             template_path = os.path.join(local_templates_dir, template_name)
-            
+
         if os.path.exists(template_path):
             try:
                 with open(template_path, "r", encoding="utf-8") as f:
@@ -233,6 +233,9 @@ class HCSwitchScraper:
 
     def _login(self):
         template = self._load_template()
+        if template and template.get("driver") == "m10g080gs_json":
+            from m10g080gs import login
+            return login(self, template)
         login_cfg = template.get("login") if template else None
         login_required = True
         if login_cfg is False:
@@ -254,15 +257,15 @@ class HCSwitchScraper:
             self._opener = urllib.request.build_opener(
                 urllib.request.HTTPCookieProcessor(self._cj)
             )
-            
+
             login_url = login_cfg.get("url")
             method = login_cfg.get("method", "POST")
             post_data_raw = login_cfg.get("post_data", {})
             post_data = {}
-            
+
             auth_str = self.username + self.password
             md5hash = hashlib.md5(auth_str.encode()).hexdigest()
-            
+
             for k, v in post_data_raw.items():
                 if isinstance(v, str):
                     post_data[k] = v.replace("{{username}}", self.username)\
@@ -270,15 +273,15 @@ class HCSwitchScraper:
                                     .replace("{{md5hash}}", md5hash)
                 else:
                     post_data[k] = v
-                    
+
             referer_path = login_cfg.get("referer_path", "/login.html")
             headers = {"Referer": f"{self.base_url}{referer_path}"}
-            
+
             data = None
             if method.upper() == "POST":
                 data = urllib.parse.urlencode(post_data).encode()
                 headers["Content-Type"] = "application/x-www-form-urlencoded"
-                
+
             req = urllib.request.Request(f"{self.base_url}{login_url}", data=data, headers=headers, method=method)
             try:
                 r = self._open_request_with_retry(req, timeout=45, max_retries=5)
@@ -295,7 +298,7 @@ class HCSwitchScraper:
                     host_port = self.ip.split(":")
                     host = host_port[0]
                     port = int(host_port[1]) if len(host_port) > 1 else 80
-                    
+
                     body = urllib.parse.urlencode(post_data)
                     req_lines = [
                         f"{method} {login_url} HTTP/1.0",
@@ -308,13 +311,13 @@ class HCSwitchScraper:
                         body
                     ]
                     req_bytes = "\r\n".join(req_lines).encode("utf-8")
-                    
+
                     logger.debug(f"Sending raw socket login request to {host}:{port}...")
                     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                     s.settimeout(5)
                     s.connect((host, port))
                     s.sendall(req_bytes)
-                    
+
                     response_parts = []
                     while True:
                         chunk = s.recv(4096)
@@ -322,10 +325,10 @@ class HCSwitchScraper:
                             break
                         response_parts.append(chunk)
                     s.close()
-                    
+
                     response_text = b"".join(response_parts).decode("latin-1")
                     logger.debug(f"Raw socket response: {response_text}")
-                    
+
                     cookie_found = False
                     for line in response_text.splitlines():
                         if line.lower().startswith("set-cookie:"):
@@ -336,7 +339,7 @@ class HCSwitchScraper:
                                 if len(name_val) == 2:
                                     c_name = name_val[0].strip()
                                     c_val = name_val[1].strip()
-                                    
+
                                     new_cookie = Cookie(
                                         version=0, name=c_name, value=c_val,
                                         port=None, port_specified=False,
@@ -427,6 +430,21 @@ class HCSwitchScraper:
             return " ".join(parts) if parts else raw
         return raw
 
+    @staticmethod
+    def _packet_error_columns(headers):
+        names = {"txbadpkt": "tx_errors", "rxbadpkt": "rx_errors",
+                 "txerrors": "tx_errors", "rxerrors": "rx_errors"}
+        normalized = [re.sub(r"[^a-z0-9]", "", header) for header in headers]
+        return {names[name]: index for index, name in enumerate(normalized) if name in names}
+
+    @staticmethod
+    def _read_packet_errors(port, cells, columns):
+        for field, index in columns.items():
+            if index < len(cells):
+                value = cells[index].get_text(strip=True).replace(",", "")
+                if value.isdecimal():
+                    port[field] = int(value)
+
     def _parse_counter(self, val):
         val = val.strip()
         if val.lower().startswith("0x"):
@@ -452,6 +470,9 @@ class HCSwitchScraper:
             if template:
                 try:
                     logger.info(f"Using template-driven scraping for model {self.model} on {self.ip}")
+                    if template.get("driver") == "m10g080gs_json":
+                        from m10g080gs import scrape
+                        return scrape(self, template)
                     return self._scrape_with_template(template)
                 except Exception as e:
                     logger.error(f"Template-driven scraping failed for {self.ip}: {e}. Falling back to built-in scraper.")
@@ -490,7 +511,7 @@ class HCSwitchScraper:
                 port_table = None
                 if port_list_h3:
                     port_table = port_list_h3.find_next("table")
-                
+
                 if not port_table:
                     # Fallback: search for table with port & state headers and no select inputs
                     for t in port_soup.find_all("table"):
@@ -502,7 +523,7 @@ class HCSwitchScraper:
                                 if next_tr and not next_tr.find("select"):
                                     port_table = t
                                     break
-                
+
                 if port_table:
                     for row in port_table.find_all("tr"):
                         cells = row.find_all("td")
@@ -551,7 +572,7 @@ class HCSwitchScraper:
                         port_name = cells[0].get_text(strip=True)
                         match = re.match(r"Port\s*(\d+)", port_name)
                         port_num = match.group(1) if match else port_name
-                        
+
                         admin_state = port_states.get(port_num, "enable")
                         if admin_state in ["disable", "disabled"]:
                             status_val = "disable"
@@ -580,14 +601,23 @@ class HCSwitchScraper:
                     port_soup = BeautifulSoup(port_cfg_html, "html.parser")
                     tables_port = port_soup.find_all("table")
                     status_table = None
+
+                    for i, t in enumerate(tables_port):
+                        try:
+                            logger.warning(
+                                f"SWITCH {self.ip} TABLE {i}: "
+                                f"{t.get_text(' ', strip=True)[:300]}"
+                            )
+                        except Exception:
+                            pass
                     for t in tables_port:
                         rows = t.find_all("tr")
                         if len(rows) >= 3:
                             text_content = t.get_text()
-                            if "Actual" in text_content and "Config" in text_content and "Port 1" in text_content:
+                            if "Actual" in text_content and "Config" in text_content:
                                 status_table = t
                                 break
-                    
+
                     if status_table:
                         logger.debug("Found port status table inside /port.cgi instead of /info.cgi! Parsing KeepLink style...")
                         rows = status_table.find_all("tr")
@@ -595,10 +625,10 @@ class HCSwitchScraper:
                         for idx, r in enumerate(rows):
                             cells = r.find_all(["td", "th"])
                             cells_text = [c.get_text(strip=True) for c in cells]
-                            if len(cells_text) > 0 and "Port 1" in cells_text[0]:
+                            if cells_text and re.match(r"Port\s+\d+", cells_text[0]):
                                 start_idx = idx
                                 break
-                        
+
                         if start_idx > 0:
                             for row in rows[start_idx:]:
                                 cells = row.find_all(["td", "th"])
@@ -606,10 +636,10 @@ class HCSwitchScraper:
                                     port_name = cells[0].get_text(strip=True)
                                     match = re.match(r"Port\s*(\d+)", port_name)
                                     port_num = match.group(1) if match else port_name
-                                    
+
                                     admin_state = cells[1].get_text(strip=True).strip().lower()
                                     actual_link = cells[3].get_text(strip=True).strip()
-                                    
+
                                     if admin_state in ["disable", "disabled"]:
                                         status_val = "disable"
                                         link_val = "Disabled"
@@ -618,7 +648,7 @@ class HCSwitchScraper:
                                     else:
                                         status_val = "down" if "down" in actual_link.lower() else "up"
                                         link_val = "Link Up" if status_val == "up" else "Link Down"
-                                        
+
                                         speed_val = "Auto"
                                         duplex_val = "Full"
                                         if status_val == "up":
@@ -629,7 +659,7 @@ class HCSwitchScraper:
                                                     speed_val = speed_num.upper()
                                                 else:
                                                     speed_val = f"{speed_num}M"
-                                                
+
                                                 duplex_val = speed_match.group(2) or "Full"
                                                 if duplex_val.lower() == "full":
                                                     duplex_val = "Full"
@@ -640,7 +670,7 @@ class HCSwitchScraper:
                                         else:
                                             speed_val = "Auto"
                                             duplex_val = ""
-                                    
+
                                     ports.append({
                                         "port": port_num,
                                         "status": status_val,
@@ -666,13 +696,16 @@ class HCSwitchScraper:
                     first_row = rows[0]
                     headers = [c.get_text(strip=True).strip().lower() for c in first_row.find_all(["td", "th"])]
                     logger.debug(f"Parsing stats table. Found headers: {headers}")
-                    
+
                     tx_pkt_idx = -1
                     rx_pkt_idx = -1
                     tx_bytes_idx = -1
                     rx_bytes_idx = -1
-                    
+
+                    error_columns = self._packet_error_columns(headers)
                     for idx, h in enumerate(headers):
+                        if idx in error_columns.values():
+                            continue
                         is_bytes = any(term in h for term in ["byte", "octet"])
                         if not is_bytes and (any(term in h for term in ["txgoodpkt", "txpackets", "tx packet", "txok", "tx_pkt", "tx pkt"]) or h == "tx"):
                             tx_pkt_idx = idx
@@ -682,13 +715,13 @@ class HCSwitchScraper:
                             tx_bytes_idx = idx
                         elif any(term in h for term in ["rxbytes", "rx byte", "rx_octet", "rx octet", "rxgoodbytes", "rx_bytes", "rxbytes", "rx good bytes"]):
                             rx_bytes_idx = idx
-                    
+
                     # Fallback to defaults if not resolved
                     if tx_pkt_idx == -1: tx_pkt_idx = 3
                     if rx_pkt_idx == -1: rx_pkt_idx = 5 if "rxgoodpkt" in headers else 4
-                    
+
                     logger.debug(f"Dynamic stats column mapping: tx_pkt_idx={tx_pkt_idx}, rx_pkt_idx={rx_pkt_idx}, tx_bytes_idx={tx_bytes_idx}, rx_bytes_idx={rx_bytes_idx}")
-                    
+
                     for row in rows[1:]:
                         cells = row.find_all("td")
                         if len(cells) > max(tx_pkt_idx, rx_pkt_idx):
@@ -701,15 +734,16 @@ class HCSwitchScraper:
                                 if p["port"] == port_name.replace("Port ", ""):
                                     tx_pkts = self._parse_counter(cells[tx_pkt_idx].get_text(strip=True))
                                     rx_pkts = self._parse_counter(cells[rx_pkt_idx].get_text(strip=True))
-                                    
+
                                     p["tx_packets"] = tx_pkts
                                     p["rx_packets"] = rx_pkts
-                                    
+                                    self._read_packet_errors(p, cells, error_columns)
+
                                     if tx_bytes_idx != -1 and len(cells) > tx_bytes_idx:
                                         p["tx_bytes"] = self._parse_counter(cells[tx_bytes_idx].get_text(strip=True))
                                     else:
                                         p["tx_bytes"] = tx_pkts * 800
-                                        
+
                                     if rx_bytes_idx != -1 and len(cells) > rx_bytes_idx:
                                         p["rx_bytes"] = self._parse_counter(cells[rx_bytes_idx].get_text(strip=True))
                                     else:
@@ -746,15 +780,15 @@ class HCSwitchScraper:
             html = self._fetch("/dhcp_snooping.cgi?page=dump")
             if not html:
                 return {"enabled": False, "ports": {}}
-                
+
             soup = BeautifulSoup(html, "html.parser")
-            
+
             # 1. Parse whether DHCP Snooping is enabled
             enabled = False
             enable_input = soup.find("input", {"name": "enable_dhcpsnp"})
             if enable_input and enable_input.has_attr("checked"):
                 enabled = True
-                
+
             # 2. Parse Trusted vs Untrusted ports
             ports_trust = {}
             static_form = soup.find("form", action=re.compile(r"page=static"))
@@ -769,10 +803,10 @@ class HCSwitchScraper:
                             port_name = label_text
                             if label_text.startswith("Port "):
                                 port_name = label_text[5:]
-                            
+
                             is_trusted = inp.has_attr("checked")
                             ports_trust[port_name] = "Trusted" if is_trusted else "Untrusted"
-            
+
             res = {
                 "enabled": enabled,
                 "ports": ports_trust
@@ -789,15 +823,15 @@ class HCSwitchScraper:
             html = self._fetch("/igmp.cgi?page=dump")
             if not html:
                 return {"enabled": False, "entries": []}
-                
+
             soup = BeautifulSoup(html, "html.parser")
-            
+
             # 1. Parse whether IGMP is globally enabled
             enabled = False
             enable_input = soup.find("input", {"name": "enable_igmp"})
             if enable_input and enable_input.has_attr("checked"):
                 enabled = True
-                
+
             # 2. Parse Dump IGMP entry table
             entries = []
             table = None
@@ -806,7 +840,7 @@ class HCSwitchScraper:
                 if "IP Address" in text_content and "Port" in text_content and "VLAN ID" in text_content:
                     table = t
                     break
-            
+
             if table:
                 rows = table.find_all("tr")[1:] # skip header row
                 for row in rows:
@@ -836,9 +870,9 @@ class HCSwitchScraper:
             html = self._fetch("/fwd.cgi?page=jumboframe")
             if not html:
                 return {"enabled": False, "size": "Disabled"}
-                
+
             soup = BeautifulSoup(html, "html.parser")
-            
+
             # 1. Parse whether Jumbo Frame is globally enabled
             enabled = False
             enable_input = soup.find("input", {"name": "enable_jumbo"})
@@ -848,7 +882,7 @@ class HCSwitchScraper:
             else:
                 # If there's no enable checkbox, it's always active at the selected size
                 enabled = True
-                
+
             # 2. Parse size value
             size_val = "Unknown"
             select = soup.find("select", {"name": "jumboframe"})
@@ -867,7 +901,7 @@ class HCSwitchScraper:
                     if options:
                         text_node = options[0].find(string=True, recursive=False)
                         size_val = text_node.strip() if text_node else options[0].get_text(strip=True)
-                        
+
             res = {
                 "enabled": enabled,
                 "size": size_val
@@ -896,18 +930,18 @@ class HCSwitchScraper:
     def _download_backup_with_template(self, backup_cfg):
         if not self._opener:
             self._login()
-            
+
         url_path = backup_cfg.get("url", "/config_back.cgi?cmd=conf_backup")
         referer_path = backup_cfg.get("referer_path", "/config_back.cgi")
         method = backup_cfg.get("method", "GET")
-        
+
         headers = {"Referer": f"{self.base_url}{referer_path}"}
-        
+
         post_data = None
         if method.upper() == "POST" and "post_data" in backup_cfg:
             post_data = urllib.parse.urlencode(backup_cfg["post_data"]).encode()
             headers["Content-Type"] = "application/x-www-form-urlencoded"
-            
+
         req = urllib.request.Request(f"{self.base_url}{url_path}", data=post_data, headers=headers)
         try:
             r = self._open_request_with_retry(req, timeout=45, max_retries=5)
@@ -919,18 +953,18 @@ class HCSwitchScraper:
     def _reboot_switch_with_template(self, reboot_cfg):
         if not self._opener:
             self._login()
-            
+
         url_path = reboot_cfg.get("url", "/reboot.cgi")
         referer_path = reboot_cfg.get("referer_path", "/reboot.cgi")
         method = reboot_cfg.get("method", "POST")
-        
+
         headers = {"Referer": f"{self.base_url}{referer_path}"}
-        
+
         post_data = None
         if method.upper() == "POST" and "post_data" in reboot_cfg:
             post_data = urllib.parse.urlencode(reboot_cfg["post_data"]).encode()
             headers["Content-Type"] = "application/x-www-form-urlencoded"
-            
+
         req = urllib.request.Request(f"{self.base_url}{url_path}", data=post_data, headers=headers)
         try:
             r = self._open_request_with_retry(req, timeout=45, max_retries=5)
@@ -943,13 +977,15 @@ class HCSwitchScraper:
         with get_switch_lock(self.ip):
             template = self._load_template()
             if template:
+                if template.get("driver") == "m10g080gs_json":
+                    raise NotImplementedError("M10G080GS backup is not implemented")
                 backup_cfg = template.get("backup", {})
                 if backup_cfg:
                     try:
                         return self._download_backup_with_template(backup_cfg)
                     except Exception as e:
                         logger.error(f"Failed to download config backup via template for {self.ip}: {e}. Trying built-in backup...")
-                    
+
             if not self._opener:
                 self._login()
             headers = {"Referer": f"{self.base_url}/config_back.cgi"}
@@ -965,13 +1001,15 @@ class HCSwitchScraper:
         with get_switch_lock(self.ip):
             template = self._load_template()
             if template:
+                if template.get("driver") == "m10g080gs_json":
+                    raise NotImplementedError("M10G080GS reboot is not implemented")
                 reboot_cfg = template.get("reboot", {})
                 if reboot_cfg:
                     try:
                         return self._reboot_switch_with_template(reboot_cfg)
                     except Exception as e:
                         logger.error(f"Failed to reboot switch via template for {self.ip}: {e}. Trying built-in reboot...")
-                    
+
             if not self._opener:
                 self._login()
             headers = {
@@ -996,13 +1034,13 @@ class HCSwitchScraper:
         port_key = mapping.get("port", "port")
         type_key = mapping.get("type", "type")
         vlan_key = mapping.get("vlan", "vlan")
-        
+
         for item in data:
             mac = str(item.get(mac_key, ""))
             port = str(item.get(port_key, ""))
             m_type = str(item.get(type_key, "dynamic"))
             vlan = str(item.get(vlan_key, "1"))
-            
+
             if mac:
                 entries.append({
                     "mac": mac.upper(),
@@ -1029,17 +1067,17 @@ class HCSwitchScraper:
             fetch_url = url
             if format_type == "json" and page_param and "?" not in url:
                 fetch_url = f"{url}?{page_param}=0"
-                
+
             html = self._fetch(fetch_url)
             if not html:
                 return []
-                
+
             if format_type == "json":
                 try:
                     import json
                     data = json.loads(html)
                     entries.extend(self._parse_mac_json_entries(data, mac_cfg))
-                    
+
                     page_param = mac_cfg.get("page_parameter")
                     if page_param and len(data) > 0:
                         last_idx = data[-1].get(page_param)
@@ -1059,7 +1097,7 @@ class HCSwitchScraper:
                                         val = int(last_idx, 10)
                                 else:
                                     val = int(last_idx)
-                                
+
                                 # Increment by 1 as done in l2.js (l2CurrentEntry = s[s.length-1].idx + 1)
                                 # and query in decimal representation since uIP atoi expects base 10
                                 query_idx = str(val + 1)
@@ -1089,7 +1127,7 @@ class HCSwitchScraper:
             else:
                 soup = BeautifulSoup(html, "html.parser")
                 entries.extend(self._parse_mac_table_rows(soup))
-                
+
                 page_param = mac_cfg.get("page_parameter")
                 if page_param:
                     total_pages = 1
@@ -1099,7 +1137,7 @@ class HCSwitchScraper:
                             total_pages = int(totalpage_label.get_text(strip=True))
                         except ValueError:
                             total_pages = 1
-                            
+
                     for page in range(2, total_pages + 1):
                         logger.info(f"Scraping MAC table page {page}/{total_pages} for {self.ip}")
                         page_html = self._fetch_mac_page_with_template(mac_cfg, page)
@@ -1108,7 +1146,7 @@ class HCSwitchScraper:
                             entries.extend(self._parse_mac_table_rows(page_soup))
         except Exception as e:
             logger.error(f"Error scraping MAC table via template on {self.ip}: {e}")
-            
+
         # De-duplicate entries by MAC address to prevent wrap-around pagination duplicates
         unique_entries = []
         seen_macs = set()
@@ -1122,24 +1160,24 @@ class HCSwitchScraper:
     def _fetch_mac_page_with_template(self, mac_cfg, page_num):
         if not self._opener:
             self._login()
-            
+
         url = mac_cfg.get("url", "/mac.cgi?page=fwd_tbl")
-        
+
         post_data = {}
         cmd_param = mac_cfg.get("cmd_parameter")
         if cmd_param:
             post_data[cmd_param] = mac_cfg.get("cmd_value", "goto")
-            
+
         page_param = mac_cfg.get("page_parameter")
         if page_param:
             post_data[page_param] = str(page_num)
-            
+
         perpage_param = mac_cfg.get("perpage_parameter")
         if perpage_param:
             post_data[perpage_param] = str(mac_cfg.get("perpage_value", "3"))
-            
+
         data = urllib.parse.urlencode(post_data).encode()
-        
+
         headers = {
             'Referer': f'{self.base_url}/',
             'Content-Type': 'application/x-www-form-urlencoded'
@@ -1157,6 +1195,9 @@ class HCSwitchScraper:
             logger.debug(f"Scraping MAC address table for {self.ip}...")
             template = self._load_template()
             if template:
+                if template.get("driver") == "m10g080gs_json":
+                    from m10g080gs import mac_table
+                    return mac_table(self, template)
                 mac_cfg = template.get("mac_table", {})
                 if mac_cfg:
                     try:
@@ -1178,11 +1219,11 @@ class HCSwitchScraper:
                 html = self._fetch("/mac.cgi?page=fwd_tbl")
                 if not html:
                     return []
-                
+
                 # Parse page 1 and extract total pages
                 total_pages = 1
                 soup = BeautifulSoup(html, "html.parser")
-                
+
                 # Find totalpage label
                 totalpage_label = soup.find(id="totalpage")
                 if totalpage_label:
@@ -1190,10 +1231,10 @@ class HCSwitchScraper:
                         total_pages = int(totalpage_label.get_text(strip=True))
                     except ValueError:
                         total_pages = 1
-                
+
                 # Parse table rows on page 1
                 entries.extend(self._parse_mac_table_rows(soup))
-                
+
                 # If total_pages > 1, fetch additional pages
                 for page in range(2, total_pages + 1):
                     logger.info(f"Scraping MAC table page {page}/{total_pages} for {self.ip}")
@@ -1201,23 +1242,23 @@ class HCSwitchScraper:
                     if page_html:
                         page_soup = BeautifulSoup(page_html, "html.parser")
                         entries.extend(self._parse_mac_table_rows(page_soup))
-                        
+
                 logger.debug(f"Found {len(entries)} MAC table entries on {self.ip}")
             except Exception as e:
                 logger.error(f"Error scraping MAC table on {self.ip}: {e}")
-                
+
             return entries
 
     def _fetch_mac_page(self, page_num):
         if not self._opener:
             self._login()
-        
+
         data = urllib.parse.urlencode({
             'cmd': 'goto',
             'pageidx': str(page_num),
             'perpage': '3' # corresponds to 30 items per page
         }).encode()
-        
+
         headers = {
             'Referer': f'{self.base_url}/',
             'Content-Type': 'application/x-www-form-urlencoded'
@@ -1245,7 +1286,7 @@ class HCSwitchScraper:
                 type_idx = -1
                 port_idx = -1
                 vlan_idx = -1
-                
+
                 for idx, h in enumerate(headers):
                     if "mac address" in h or h == "mac":
                         mac_idx = idx
@@ -1255,7 +1296,7 @@ class HCSwitchScraper:
                         port_idx = idx
                     elif "vlan" in h or h == "vlan id":
                         vlan_idx = idx
-                
+
                 if mac_idx != -1 and port_idx != -1:
                     for row in table.find_all("tr")[1:]:
                         cells = row.find_all("td")
@@ -1264,7 +1305,7 @@ class HCSwitchScraper:
                             port = cells[port_idx].get_text(strip=True)
                             m_type = cells[type_idx].get_text(strip=True) if type_idx != -1 else "dynamic"
                             vlan = cells[vlan_idx].get_text(strip=True) if vlan_idx != -1 else "1"
-                            
+
                             if ":" in mac and len(mac) >= 12:
                                 rows_data.append({
                                     "mac": mac.upper(),
@@ -1288,24 +1329,24 @@ class HCSwitchScraper:
                 html = self._fetch("/transceiver.cgi")
                 if not html:
                     return None
-                
+
                 # Clean the malformed <th>...</td> tags by replacing '<th' with '<td'
                 cleaned_html = html.replace("<th", "<td").replace("</th>", "</td>")
                 soup = BeautifulSoup(cleaned_html, "html.parser")
                 info = {}
-                
+
                 table = soup.find("table", class_="infotbl")
                 if not table:
                     table = soup.find("table")
                 if not table:
                     return None
-                    
+
                 for row in table.find_all("tr"):
                     cells = row.find_all(["td", "th"])
                     if len(cells) >= 2:
                         key = cells[0].get_text(strip=True).rstrip(":")
                         val = cells[1].get_text(strip=True)
-                        
+
                         if cells[1].has_attr("id"):
                             id_name = cells[1]["id"]
                             info[id_name + "_raw"] = val
@@ -1333,7 +1374,7 @@ class HCSwitchScraper:
                 if "temp_raw" in info:
                     raw = info["temp_raw"]
                     val = decode_ddmi(raw, 0.00391)
-                    info["temperature"] = f"{val:.2f} °C" if isinstance(val, (int, float)) else raw
+                    info["temperature"] = f"{val:.2f} Â°C" if isinstance(val, (int, float)) else raw
                 if "voltage_raw" in info:
                     raw = info["voltage_raw"]
                     val = decode_ddmi(raw, 0.0001)
@@ -1348,7 +1389,7 @@ class HCSwitchScraper:
                 if "rxpower_raw" in info:
                     raw = info["rxpower_raw"]
                     info["rx_power"] = decode_ddmi(raw, 0.0001, is_power=True)
-                    
+
                 logger.debug(f"SFP+ Transceiver diagnostics scrape results on {self.ip}: {info}")
                 return info
             except Exception as e:
@@ -1389,7 +1430,7 @@ class HCSwitchScraper:
                                     break
                                 label = cells[i].get_text(strip=True).rstrip(":")
                                 value = cells[i + 1].get_text(strip=True)
-                                
+
                                 mappings = info_cfg.get("mappings", {})
                                 for key, label_term in mappings.items():
                                     if label_term.lower() in label.lower():
@@ -1403,7 +1444,7 @@ class HCSwitchScraper:
         if ports_cfg:
             url = ports_cfg.get("url", "/info.cgi")
             source = ports_cfg.get("source", "info_table")
-            
+
             html = self._fetch(url)
             if html:
                 if ports_cfg.get("format") == "json" or template.get("format") == "json":
@@ -1413,15 +1454,15 @@ class HCSwitchScraper:
                         list_key = ports_cfg.get("list_key")
                         if list_key and isinstance(port_list, dict):
                             port_list = port_list.get(list_key, [])
-                            
+
                         mapping = ports_cfg.get("mapping", {})
                         for port_obj in port_list:
                             port_num_key = mapping.get("port", "portNum")
                             port_num = str(port_obj.get(port_num_key, ""))
-                            
+
                             admin_key = mapping.get("admin_state", "enabled")
                             admin_enabled = port_obj.get(admin_key, 1)
-                            
+
                             if admin_enabled == 0 or admin_enabled is False:
                                 status_val = "disable"
                                 link_val = "Disabled"
@@ -1456,15 +1497,15 @@ class HCSwitchScraper:
                                     link_val = link_str
                                     speed_val = str(port_obj.get(mapping.get("speed", "speed"), "Auto"))
                                     duplex_val = str(port_obj.get(mapping.get("duplex", "duplex"), "Full"))
-                                    
+
                             flow_key = mapping.get("flow_control", "flow")
                             flow_val = str(port_obj.get(flow_key, ""))
-                            
+
                             tx_pkts = self._parse_counter(str(port_obj.get(mapping.get("tx_packets", "txG"), "0")))
                             rx_pkts = self._parse_counter(str(port_obj.get(mapping.get("rx_packets", "rxG"), "0")))
                             tx_bytes = self._parse_counter(str(port_obj.get(mapping.get("tx_bytes", "txB"), "0")))
                             rx_bytes = self._parse_counter(str(port_obj.get(mapping.get("rx_bytes", "rxB"), "0")))
-                            
+
                             ports.append({
                                 "port": port_num,
                                 "status": status_val,
@@ -1482,7 +1523,7 @@ class HCSwitchScraper:
                 else:
                     soup = BeautifulSoup(html, "html.parser")
                     columns = ports_cfg.get("columns", {})
-                    
+
                     if source == "info_table":
                         # Horaco style: Ports status from second table in info page
                         tables = soup.find_all("table")
@@ -1494,15 +1535,15 @@ class HCSwitchScraper:
                                 duplex_idx = columns.get("duplex", 2)
                                 speed_idx = columns.get("speed", 3)
                                 flow_idx = columns.get("flow_control", 4)
-                                
+
                                 if len(cells) > max(port_idx, link_idx, duplex_idx, speed_idx):
                                     port_name = cells[port_idx].get_text(strip=True)
                                     match = re.match(r"Port\s*(\d+)", port_name)
                                     port_num = match.group(1) if match else port_name
-                                    
+
                                     status_val = "up" if "Up" in cells[link_idx].get_text(strip=True) else "down"
                                     link_val = cells[link_idx].get_text(strip=True)
-                                    
+
                                     ports.append({
                                         "port": port_num,
                                         "status": status_val,
@@ -1512,7 +1553,7 @@ class HCSwitchScraper:
                                         "flow_control": cells[flow_idx].get_text(strip=True) if len(cells) > flow_idx else "",
                                         "tx_packets": 0, "rx_packets": 0, "tx_bytes": 0, "rx_bytes": 0
                                     })
-                    
+
                     elif source == "port_table":
                         # KeepLink style: ports link from /port.cgi table
                         tables = soup.find_all("table")
@@ -1525,7 +1566,7 @@ class HCSwitchScraper:
                                 if match_keyword in text_content and "Port 1" in text_content:
                                     status_table = t
                                     break
-                        
+
                         if status_table:
                             rows = status_table.find_all("tr")
                             start_idx = 0
@@ -1535,7 +1576,7 @@ class HCSwitchScraper:
                                 if len(cells_text) > 0 and "Port 1" in cells_text[0]:
                                     start_idx = idx
                                     break
-                                    
+
                             if start_idx > 0:
                                 for row in rows[start_idx:]:
                                     cells = row.find_all(["td", "th"])
@@ -1543,15 +1584,15 @@ class HCSwitchScraper:
                                     admin_idx = columns.get("admin_state", 1)
                                     link_idx = columns.get("actual_link", 3)
                                     flow_idx = columns.get("flow_control", 5)
-                                    
+
                                     if len(cells) > max(port_idx, admin_idx, link_idx):
                                         port_name = cells[port_idx].get_text(strip=True)
                                         match = re.match(r"Port\s*(\d+)", port_name)
                                         port_num = match.group(1) if match else port_name
-                                        
+
                                         admin_state = cells[admin_idx].get_text(strip=True).strip().lower()
                                         actual_link = cells[link_idx].get_text(strip=True).strip()
-                                        
+
                                         if admin_state in ["disable", "disabled"]:
                                             status_val = "disable"
                                             link_val = "Disabled"
@@ -1562,7 +1603,7 @@ class HCSwitchScraper:
                                             link_val = "Link Up" if status_val == "up" else "Link Down"
                                             speed_val = "Auto"
                                             duplex_val = "Full"
-                                            
+
                                             if status_val == "up":
                                                 speed_match = re.match(r"(\d+G?)(Full|Half)?", actual_link, re.IGNORECASE)
                                                 if speed_match:
@@ -1581,7 +1622,7 @@ class HCSwitchScraper:
                                             else:
                                                 speed_val = "Auto"
                                                 duplex_val = ""
-                                                
+
                                         ports.append({
                                             "port": port_num,
                                             "status": status_val,
@@ -1606,20 +1647,23 @@ class HCSwitchScraper:
                     if len(rows) > 0:
                         first_row = rows[0]
                         headers = [c.get_text(strip=True).strip().lower() for c in first_row.find_all(["td", "th"])]
-                        
+
                         tx_pkt_idx = -1
                         rx_pkt_idx = -1
                         tx_bytes_idx = -1
                         rx_bytes_idx = -1
-                        
+
                         # Match lists
                         terms = stats_cfg.get("terms", {})
                         tx_pkt_terms = terms.get("tx_packets", ["txgoodpkt", "txpackets", "tx packet", "txok", "tx_pkt", "tx pkt"])
                         rx_pkt_terms = terms.get("rx_packets", ["rxgoodpkt", "rxpackets", "rx packet", "rxok", "rx_pkt", "rx pkt"])
                         tx_bytes_terms = terms.get("tx_bytes", ["txbytes", "tx byte", "tx_octet", "tx octet", "txgoodbytes", "tx_bytes"])
                         rx_bytes_terms = terms.get("rx_bytes", ["rxbytes", "rx byte", "rx_octet", "rx octet", "rxgoodbytes", "rx_bytes"])
-                        
+
+                        error_columns = self._packet_error_columns(headers)
                         for idx, h in enumerate(headers):
+                            if idx in error_columns.values():
+                                continue
                             is_bytes = any(term in h for term in ["byte", "octet"])
                             if not is_bytes and (any(term in h for term in tx_pkt_terms) or h == "tx"):
                                 tx_pkt_idx = idx
@@ -1629,10 +1673,10 @@ class HCSwitchScraper:
                                 tx_bytes_idx = idx
                             elif any(term in h for term in rx_bytes_terms):
                                 rx_bytes_idx = idx
-                                
+
                         if tx_pkt_idx == -1: tx_pkt_idx = 3
                         if rx_pkt_idx == -1: rx_pkt_idx = 5 if "rxgoodpkt" in headers else 4
-                        
+
                         for row in rows[1:]:
                             cells = row.find_all("td")
                             if len(cells) > max(tx_pkt_idx, rx_pkt_idx):
@@ -1643,12 +1687,13 @@ class HCSwitchScraper:
                                         rx_pkts = self._parse_counter(cells[rx_pkt_idx].get_text(strip=True))
                                         p["tx_packets"] = tx_pkts
                                         p["rx_packets"] = rx_pkts
-                                        
+                                        self._read_packet_errors(p, cells, error_columns)
+
                                         if tx_bytes_idx != -1 and len(cells) > tx_bytes_idx:
                                             p["tx_bytes"] = self._parse_counter(cells[tx_bytes_idx].get_text(strip=True))
                                         else:
                                             p["tx_bytes"] = tx_pkts * 800
-                                            
+
                                         if rx_bytes_idx != -1 and len(cells) > rx_bytes_idx:
                                             p["rx_bytes"] = self._parse_counter(cells[rx_bytes_idx].get_text(strip=True))
                                         else:
@@ -1663,12 +1708,12 @@ class HCSwitchScraper:
             html = self._fetch(url)
             if html:
                 soup = BeautifulSoup(html, "html.parser")
-                
+
                 enable_input_name = dhcp_cfg.get("enable_input_name", "enable_dhcpsnp")
                 enable_input = soup.find("input", {"name": enable_input_name})
                 if enable_input and enable_input.has_attr("checked"):
                     dhcp_snooping["enabled"] = True
-                    
+
                 ports_trust = {}
                 form_action = dhcp_cfg.get("ports_form_action", "page=static")
                 static_form = soup.find("form", action=re.compile(form_action))
@@ -1694,12 +1739,12 @@ class HCSwitchScraper:
             html = self._fetch(url)
             if html:
                 soup = BeautifulSoup(html, "html.parser")
-                
+
                 enable_input_name = igmp_cfg.get("enable_input_name", "enable_igmp")
                 enable_input = soup.find("input", {"name": enable_input_name})
                 if enable_input and enable_input.has_attr("checked"):
                     igmp["enabled"] = True
-                    
+
                 entries = []
                 table = None
                 keywords = igmp_cfg.get("table_header_keywords", ["IP Address", "Port", "VLAN ID"])
@@ -1708,7 +1753,7 @@ class HCSwitchScraper:
                     if all(k in text_content for k in keywords):
                         table = t
                         break
-                        
+
                 if table:
                     rows = table.find_all("tr")[1:]
                     for row in rows:
@@ -1762,7 +1807,7 @@ class HCSwitchScraper:
                         logger.error(f"Error parsing JSON jumbo_frame: {e}")
                 else:
                     soup = BeautifulSoup(html, "html.parser")
-                    
+
                     enabled = False
                     enable_input_name = jumbo_cfg.get("enable_input_name", "enable_jumbo")
                     enable_input = soup.find("input", {"name": enable_input_name})
@@ -1771,7 +1816,7 @@ class HCSwitchScraper:
                             enabled = True
                     else:
                         enabled = True
-                        
+
                     size_val = "Unknown"
                     select_name = jumbo_cfg.get("select_name", "jumboframe")
                     select = soup.find("select", {"name": select_name})
@@ -1953,27 +1998,27 @@ for dev in os.listdir("/sys/class/net/"):
     stat_path = "/sys/class/net/" + dev + "/statistics"
     if os.path.exists(stat_path):
         stats = {}
-        for sfile in ["tx_bytes", "rx_bytes", "tx_packets", "rx_packets"]:
+        for sfile in ["tx_bytes", "rx_bytes", "tx_packets", "rx_packets", "tx_errors", "rx_errors"]:
             try:
                 with open(stat_path + "/" + sfile) as f:
                     stats[sfile] = int(f.read().strip())
             except:
-                stats[sfile] = 0
-                
+                stats[sfile] = None if sfile.endswith("_errors") else 0
+
         speed = 0
         try:
             with open("/sys/class/net/" + dev + "/speed") as f:
                 speed = int(f.read().strip())
         except:
             pass
-            
+
         operstate = "unknown"
         try:
             with open("/sys/class/net/" + dev + "/operstate") as f:
                 operstate = f.read().strip()
         except:
             pass
-            
+
         interfaces[dev] = {
             "speed": speed,
             "operstate": operstate,
@@ -2082,6 +2127,8 @@ print(json.dumps(data))
                 "flow_control": "",
                 "tx_packets": stats.get("tx_packets", 0),
                 "rx_packets": stats.get("rx_packets", 0),
+                "tx_errors": stats.get("tx_errors"),
+                "rx_errors": stats.get("rx_errors"),
                 "tx_bytes": stats.get("tx_bytes", 0),
                 "rx_bytes": stats.get("rx_bytes", 0),
                 "vm_name": vm_name,
@@ -2151,6 +2198,287 @@ print(json.dumps(data))
             "timestamp": time.time(),
         }
 
+class UDMProScraper:
+    PORT_MAP = {
+        "eth0": "LAN 1",
+        "eth1": "LAN 2",
+        "eth2": "LAN 3",
+        "eth3": "LAN 4",
+        "eth4": "LAN 5",
+        "eth5": "LAN 6",
+        "eth6": "LAN 7",
+        "eth7": "LAN 8",
+        "eth8": "WAN RJ45",
+        "eth9": "WAN SFP+",
+        "eth10": "LAN SFP+"
+    }
+
+    def __init__(self, config):
+        self.name = config["name"]
+        self.ip = config["ip"]
+        self.username = config.get("username", "root")
+        self.password = config.get("password", "")
+        self.ssh_key_path = config.get("ssh_key_path", "/root/.ssh/udm_dashboard_ed25519")
+        self.ssh_known_hosts = config.get("ssh_known_hosts", "/root/.ssh/known_hosts_udm_dashboard")
+        self.model = config.get("model", "udm-pro")
+        self.port_count = 11
+
+        self._cached_data = None
+        self._cache_time = 0
+
+    def _get_data(self):
+        import time
+
+        if self._cached_data and (time.time() - self._cache_time < 5):
+            return self._cached_data
+
+        self._cached_data = self._scrape_udm()
+        self._cache_time = time.time()
+
+        return self._cached_data
+
+    def scrape(self):
+        return self._get_data()
+
+    def scrape_mac_table(self):
+        return self._get_data().get("mac_table", [])
+
+    def scrape_dhcp_snooping(self):
+        return {"enabled": False, "ports": {}}
+
+    def scrape_igmp(self):
+        return {"enabled": False, "entries": []}
+
+    def scrape_jumbo_frame(self):
+        return {"enabled": False, "size": "Disabled"}
+
+    def scrape_transceiver(self):
+        return None
+
+    def download_backup(self):
+        return b""
+
+    def reboot_switch(self):
+        return "Not supported."
+
+    def _scrape_udm(self):
+        logger.warning(
+            f"UDM SCRAPER STARTED {self.ip}"
+        )
+        import paramiko
+        import json
+        import time
+
+        remote_script = r'''
+"""Read-only UDM Pro hardware telemetry collector."""
+import json
+import re
+import subprocess
+from pathlib import Path
+
+PORT_MAP = {**{'eth'+str(i): 'LAN '+str(i+1) for i in range(8)},
+            'eth8': 'WAN RJ45', 'eth9': 'WAN SFP+', 'eth10': 'LAN SFP+'}
+
+
+def read(path, default=''):
+    try:
+        return Path(path).read_text().strip()
+    except (OSError, ValueError):
+        return default
+
+
+def parse_switch(text):
+    ports = {}
+    for match in re.finditer(r'^Port (\d+):\n(.*?)(?=^Port |^VLAN |^SVLAN |^Trunk |\Z)', text, re.M | re.S):
+        number, block = int(match[1]), match[2]
+        counters = {m[1]: int(m[2]) for m in re.finditer(r'^\s*(\w+)\s*:\s*(\d+)\s*$', block, re.M)}
+        link = re.search(r'link:\s*port:\d+\s+link:(up|down)([^\n]*)', block)
+        speed = re.search(r'speed:(\d+)base', link[2]) if link else None
+        ports[number] = {'counters': counters, 'status': link[1] if link else 'unknown',
+                         'speed': int(speed[1]) if speed else 0,
+                         'duplex': 'Full' if link and 'full-duplex' in link[2] else 'Half' if link and 'half-duplex' in link[2] else '',
+                         'flow_control': ('Enabled' if 'txflow' in link[2] or 'rxflow' in link[2] else 'Disabled') if link and link[1] == 'up' else ''}
+    return ports
+
+
+def speed_label(value):
+    return str(value // 1000)+'G' if value >= 1000 and value % 1000 == 0 else str(value/1000)+'G' if value >= 1000 else str(value)+'M' if value > 0 else ''
+
+
+def port_data(iface, name, hardware, root='/sys/class/net'):
+    path = Path(root)/iface
+    if iface in ['eth'+str(i) for i in range(8)]:
+        hw = hardware[int(iface[3:])]
+        counters = hw['counters']
+        # Linux eth0-eth7 counters omit hardware-switched traffic.
+        rx, tx = counters['ifInOctets'], counters['ifOutOctets']
+        rx_packets = sum(counters[k] for k in ('ifInUcastPkts', 'ifInMulticastPkts', 'ifInBroadcastPkts'))
+        tx_packets = sum(counters[k] for k in ('ifOutUcastPkts', 'ifOutMulticastPkts', 'ifOutBrocastPkts'))
+        rx_errors = counters.get('ifInErrors')
+        tx_errors = counters.get('ifOutErrors')
+        status = hw['status']
+        speed, duplex, flow = hw['speed'], hw['duplex'], hw['flow_control']
+    else:
+        carrier = read(path/'carrier')
+        status = 'up' if carrier == '1' else 'down' if carrier == '0' else 'unknown'
+        speed = int(read(path/'speed', '0'))
+        duplex = read(path/'duplex').capitalize() if status == 'up' else ''
+        flow = ''
+        rx, tx, rx_packets, tx_packets = [int(read(path/'statistics'/key, '0')) for key in ('rx_bytes','tx_bytes','rx_packets','tx_packets')]
+        rx_errors, tx_errors = (
+            int(value) if value.isdecimal() else None
+            for value in (read(path/'statistics'/key) for key in ('rx_errors', 'tx_errors'))
+        )
+    up = status == 'up'
+    return {'port': name, 'note': '', 'status': status,
+            'link': 'Link Up' if up else 'Link Down' if status == 'down' else 'Unknown',
+            'speed': speed_label(speed) if up else '', 'duplex': duplex if up else '', 'flow_control': flow,
+            'rx_bytes': rx, 'tx_bytes': tx, 'rx_packets': rx_packets, 'tx_packets': tx_packets,
+            'rx_errors': rx_errors, 'tx_errors': tx_errors}
+
+
+def unicast(mac):
+    return bool(re.fullmatch(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}', mac)) and not (int(mac[:2],16) & 1)
+
+
+def mac_entries(switch_text, bridge_text):
+    entries = {}
+    for line in bridge_text.splitlines():
+        parts = line.split()
+        if 'permanent' in parts or 'self' in parts or 'dev' not in parts or 'master' not in parts:
+            continue
+        mac = parts[0].upper()
+        if not unicast(mac):
+            continue
+        iface = parts[parts.index('dev')+1]
+        bridge = parts[parts.index('master')+1]
+        vlan = parts[parts.index('vlan')+1] if 'vlan' in parts else '1' if bridge == 'br0' else None
+        if vlan is None:
+            continue
+        name = PORT_MAP.get(iface, 'Integrated Switch' if iface.startswith('switch0') else iface)
+        entries[(mac, vlan)] = {'mac': mac, 'port': name, 'vlan': vlan, 'type': 'dynamic'}
+    # Hardware ARL bit positions run left-to-right: 0..7 are physical LAN,
+    # 9 is the CPU uplink and must never be treated as WAN SFP+.
+    pattern = r'^\s*[0-9a-fA-F]+\s+([01-]{10,})\s+\d+\s+(\d+)\s+([0-9a-fA-F]{12})\s+([01])\s+\d+\s*$'
+    for match in re.finditer(pattern, switch_text, re.M):
+        mask, vlan, raw, ivl = match.groups()
+        if ivl != '1' or int(vlan) == 0:
+            continue
+        physical = [i for i, char in enumerate(mask) if char == '1' and i < 8]
+        if len(physical) != 1:
+            continue
+        mac = ':'.join(raw[i:i+2] for i in range(0,12,2)).upper()
+        if unicast(mac):
+            entries[(mac,vlan)] = {'mac': mac, 'port': 'LAN '+str(physical[0]+1), 'vlan': vlan, 'type': 'dynamic'}
+    return sorted(entries.values(), key=lambda e: (e['vlan'], e['mac']))
+
+
+def collect():
+    switch_text = subprocess.check_output(['swconfig','dev','switch0','show'], text=True, timeout=15)
+    hardware = parse_switch(switch_text)
+    ports = [port_data(iface, name, hardware) for iface, name in PORT_MAP.items()]
+    bridge_text = subprocess.check_output(['bridge','fdb','show'], text=True, timeout=15)
+    seconds = int(float(read('/proc/uptime','0').split()[0]))
+    return {'firmware': read('/usr/lib/version'), 'mac': read('/sys/class/net/eth0/address').upper(),
+            'uptime': '{}d {}h {}m'.format(seconds//86400,seconds%86400//3600,seconds%3600//60),
+            'ports': ports, 'mac_table': mac_entries(switch_text, bridge_text)}
+
+
+if __name__ == '__main__':
+    print(json.dumps(collect()))
+
+'''
+
+        client = paramiko.SSHClient()
+        use_key = bool(self.ssh_key_path and os.path.isfile(self.ssh_key_path))
+        if use_key:
+            client.load_host_keys(self.ssh_known_hosts)
+            client.set_missing_host_key_policy(paramiko.RejectPolicy())
+        else:
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+        try:
+            connect_args = dict(username=self.username, timeout=15,
+                                auth_timeout=15, banner_timeout=15)
+            if use_key:
+                connect_args.update(key_filename=self.ssh_key_path,
+                                    look_for_keys=False, allow_agent=False)
+            else:
+                connect_args.update(password=self.password)
+            client.connect(self.ip, **connect_args)
+
+            stdin, stdout, stderr = client.exec_command(
+                "python3"
+            )
+
+            stdin.write(remote_script)
+            stdin.close()
+
+            out = stdout.read().decode("utf-8")
+            err = stderr.read().decode("utf-8")
+
+            client.close()
+
+            if err.strip() and not out.strip():
+                raise Exception(err)
+
+            data = json.loads(out)
+
+            return {
+                "name": self.name,
+                "ip": self.ip,
+                "model": "UniFi Dream Machine Pro",
+                "mac": data.get("mac", ""),
+                "uptime": data.get("uptime", ""),
+                "firmware": data.get("firmware", ""),
+                "ports": data.get("ports", []),
+                "mac_table": data.get("mac_table", []),
+                "dhcp_snooping": {
+                    "enabled": False,
+                    "ports": {}
+                },
+                "igmp": {
+                    "enabled": False,
+                    "entries": []
+                },
+                "jumbo_frame": {
+                    "enabled": False,
+                    "size": "Disabled"
+                },
+                "timestamp": time.time(),
+            }
+
+        except Exception:
+            import traceback
+
+            logger.error(
+                f"[UDMProScraper] Exception for {self.ip}\n"
+                + traceback.format_exc()
+            )
+
+            return {
+                "name": self.name,
+                "ip": self.ip,
+                "model": "UniFi Dream Machine Pro",
+                "mac": "",
+                "uptime": "",
+                "firmware": "",
+                "ports": [],
+                "mac_table": [],
+                "dhcp_snooping": {
+                    "enabled": False,
+                    "ports": {}
+                },
+                "igmp": {
+                    "enabled": False,
+                    "entries": []
+                },
+                "jumbo_frame": {
+                    "enabled": False,
+                    "size": "Disabled"
+                },
+                "timestamp": time.time(),
+            }
 
 class FritzBoxScraper:
     def __init__(self, config):
@@ -2213,12 +2541,12 @@ class FritzBoxScraper:
             ip = f"{ip}:49000"
 
         url = f"http://{ip}/upnp/control/{control_path}"
-        
+
         headers = {
             "SoapAction": f"{service}#{action}",
             "Content-Type": 'text/xml; charset="utf-8"'
         }
-        
+
         envelope = f"""<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
   <s:Body>
@@ -2227,7 +2555,7 @@ class FritzBoxScraper:
     </u:{action}>
   </s:Body>
 </s:Envelope>"""
-        
+
         auth = HTTPDigestAuth(self.username, self.password) if self.username else None
         r = requests.post(url, data=envelope, headers=headers, auth=auth, timeout=5)
         r.raise_for_status()
@@ -2255,7 +2583,7 @@ class FritzBoxScraper:
                 res_info = self._soap_request("urn:dslforum-org:service:DeviceInfo:1", "GetInfo")
                 root_info = ET.fromstring(res_info)
                 strip_ns(root_info)
-                
+
                 el_uptime = root_info.find(".//NewUpTime")
                 if el_uptime is not None:
                     uptime_sec = int(el_uptime.text)
@@ -2268,11 +2596,11 @@ class FritzBoxScraper:
                         uptime = f"{hours}h {minutes}m"
                     else:
                         uptime = f"{minutes}m"
-                        
+
                 el_model = root_info.find(".//NewModelName")
                 if el_model is not None:
                     model = el_model.text
-                    
+
                 el_fw = root_info.find(".//NewSoftwareVersion")
                 if el_fw is not None:
                     firmware = el_fw.text
@@ -2298,25 +2626,25 @@ class FritzBoxScraper:
                 res_wan = self._soap_request("urn:dslforum-org:service:WANCommonInterfaceConfig:1", "GetCommonLinkProperties")
                 root_wan = ET.fromstring(res_wan)
                 strip_ns(root_wan)
-                
+
                 el_link = root_wan.find(".//NewPhysicalLinkStatus")
                 if el_link is not None:
                     wan_status = "up" if el_link.text.lower() == "up" else "down"
                     wan_link = "Link Up" if wan_status == "up" else "Link Down"
-                    
+
                 el_ds_rate = root_wan.find(".//NewLayer1DownstreamMaxBitRate")
                 el_us_rate = root_wan.find(".//NewLayer1UpstreamMaxBitRate")
                 if el_ds_rate is not None and el_us_rate is not None:
                     ds_bps = int(el_ds_rate.text) * 1000
                     us_bps = int(el_us_rate.text) * 1000
-                    
+
                     def fmt_bps_short(bps):
                         if bps >= 1_000_000_000:
                             return f"{int(bps/1_000_000_000)}G"
                         if bps >= 1_000_000:
                             return f"{int(bps/1_000_000)}M"
                         return f"{int(bps/1_000)}K"
-                    
+
                     wan_speed = f"{fmt_bps_short(ds_bps)}/{fmt_bps_short(us_bps)}"
 
                 res_tx_b = self._soap_request("urn:dslforum-org:service:WANCommonInterfaceConfig:1", "GetTotalBytesSent")
@@ -2371,14 +2699,14 @@ class FritzBoxScraper:
                         download_url = path
                     else:
                         download_url = f"http://{ip_part}{path}"
-                        
+
                     auth = HTTPDigestAuth(self.username, self.password) if self.username else None
                     r_list = requests.get(download_url, auth=auth, timeout=5)
                     r_list.raise_for_status()
-                    
+
                     root_list = ET.fromstring(r_list.content)
                     items = root_list.findall("Item")
-                    
+
                     for item in items:
                         el_act = item.find("Active")
                         if el_act is not None and el_act.text == "1":
@@ -2386,20 +2714,20 @@ class FritzBoxScraper:
                             el_type = item.find("InterfaceType")
                             el_port = item.find("X_AVM-DE_Port")
                             el_speed = item.find("X_AVM-DE_Speed")
-                            
+
                             mac_addr = el_mac.text.upper() if el_mac is not None and el_mac.text else ""
                             iftype = el_type.text if el_type is not None and el_type.text else ""
                             port_str = el_port.text if el_port is not None and el_port.text else "0"
                             speed_str = el_speed.text if el_speed is not None and el_speed.text else "0"
-                            
+
                             try:
                                 speed_val = int(speed_str)
                             except ValueError:
                                 speed_val = 0
-                                
+
                             if not mac_addr:
                                 continue
-                                
+
                             v_port = ""
                             if iftype == "802.11":
                                 v_port = "WLAN"
@@ -2411,7 +2739,7 @@ class FritzBoxScraper:
                                     port_num = int(port_str)
                                 except ValueError:
                                     port_num = 0
-                                    
+
                                 if port_num in [1, 2, 3, 4]:
                                     v_port = f"LAN {port_num}"
                                     lan_ports_active[port_num] = True
@@ -2422,7 +2750,7 @@ class FritzBoxScraper:
                                     lan_ports_active[1] = True
                                     if speed_val > lan_ports_max_speed[1]:
                                         lan_ports_max_speed[1] = speed_val
-                                        
+
                             if v_port:
                                 mac_table.append({
                                     "mac": mac_addr,
@@ -2447,7 +2775,7 @@ class FritzBoxScraper:
                 "tx_bytes": wan_tx_bytes,
                 "rx_bytes": wan_rx_bytes
             })
-            
+
             for i in range(1, 5):
                 active = lan_ports_active[i]
                 speed_val = lan_ports_max_speed[i]
@@ -2468,7 +2796,7 @@ class FritzBoxScraper:
                     "flow_control": "",
                     "tx_packets": 0, "rx_packets": 0, "tx_bytes": 0, "rx_bytes": 0
                 })
-                
+
             wlan_active = active_wlan_hosts > 0
             wlan_speed_str = ""
             if wlan_active:
@@ -2531,14 +2859,25 @@ class FritzBoxScraper:
         }
 
 
-def scrape_switch(config):
+def get_scraper(config):
     model = config.get("model", "").lower()
-    if model in ["openvswitch", "ovs"]:
-        scraper = OVSScraper(config)
-    elif model == "fritzbox":
-        scraper = FritzBoxScraper(config)
-    else:
-        scraper = HCSwitchScraper(config)
-    return scraper.scrape()
 
+    if model in {"unraid-local", "opnsense-ssh", "local-switch-pending", "araknis-snmp"}:
+        from local_traffic import LocalTrafficScraper
+        return LocalTrafficScraper(config)
+
+    if model in ["openvswitch", "ovs"]:
+        return OVSScraper(config)
+
+    elif model == "udm-pro":
+        return UDMProScraper(config)
+
+    elif model == "fritzbox":
+        return FritzBoxScraper(config)
+
+    else:
+        return HCSwitchScraper(config)
+
+def scrape_switch(config):
+    return get_scraper(config).scrape()
 
