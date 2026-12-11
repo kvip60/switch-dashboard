@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - name: Build and verify
         run: |
-          docker build --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+          docker build --provenance=false --sbom=false --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             -t "$IMAGE:sha-$GITHUB_SHA" -t "$IMAGE:latest" .
           docker run --rm --entrypoint sh "$IMAGE:latest" -ec 'python -m compileall -q /app && command -v snmpbulkwalk'
