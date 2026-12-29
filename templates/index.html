@@ -58,7 +58,7 @@
   }
   .switches {
     display: grid;
-    grid-template-columns: var(--grid-columns, repeat(auto-fit, minmax(min(100%, 760px), 1fr)));
+    grid-template-columns: var(--grid-columns, repeat(auto-fit, minmax(min(100%, max(600px, calc((100% - 20px) / 2))), 1fr)));
     grid-auto-rows: 4px; column-gap: 20px; align-items: start;
   }
   .switch-card {
@@ -67,7 +67,7 @@
   }
   .port-graphic { max-width: 100%; min-width: 0; }
   .port-graphic-row {
-    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    display: flex; flex-wrap: wrap; gap: 3px; align-items: center;
     justify-content: center; max-width: 100%;
   }
   .port-table-scroll { width: 100%; overflow-x: auto; }
@@ -568,7 +568,7 @@
     {% if grid_columns and grid_columns != 'auto' %}
     --grid-columns: repeat({{ grid_columns }}, minmax(0, 1fr));
     {% else %}
-    --grid-columns: repeat(auto-fit, minmax(min(100%, 760px), 1fr));
+    --grid-columns: repeat(auto-fit, minmax(min(100%, max(600px, calc((100% - 20px) / 2))), 1fr));
     {% endif %}
   }
 </style>
