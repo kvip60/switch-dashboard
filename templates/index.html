@@ -58,12 +58,19 @@
   }
   .switches {
     display: grid;
-    grid-template-columns: var(--grid-columns, repeat(auto-fit, minmax(600px, 1fr)));
+    grid-template-columns: var(--grid-columns, repeat(auto-fit, minmax(min(100%, 760px), 1fr)));
     gap: 20px;
   }
   .switch-card {
-    background: #161b22; border: 1px solid #30363d; border-radius: 12px; overflow: visible;
+    background: #161b22; border: 1px solid #30363d; border-radius: 12px; min-width: 0;
   }
+  .port-graphic { max-width: 100%; min-width: 0; }
+  .port-graphic-row {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    justify-content: center; max-width: 100%;
+  }
+  .port-table-scroll { width: 100%; overflow-x: auto; }
+  .port-table { min-width: 740px; }
   .switch-header {
     display: flex; justify-content: space-between; align-items: center;
     padding: 12px 20px; background: #1c2128; border-bottom: 1px solid #30363d;
@@ -80,8 +87,8 @@
   }
   .port-table td {
     padding: 8px 6px; font-size: 12px; border-bottom: 1px solid #21262d;
-    white-space: normal;
-    word-break: break-word;
+    white-space: nowrap;
+    word-break: normal;
     line-height: 1.4;
   }
   .mac-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -558,9 +565,9 @@
 
   :root {
     {% if grid_columns and grid_columns != 'auto' %}
-    --grid-columns: repeat({{ grid_columns }}, 1fr);
+    --grid-columns: repeat({{ grid_columns }}, minmax(0, 1fr));
     {% else %}
-    --grid-columns: repeat(auto-fit, minmax(600px, 1fr));
+    --grid-columns: repeat(auto-fit, minmax(min(100%, 760px), 1fr));
     {% endif %}
   }
 </style>
@@ -927,7 +934,7 @@ const COLUMN_DEFS = {
         ? count.toLocaleString()
         : '—';
       const direction = (errors, discards) => format(errors) +
-        (Number.isSafeInteger(discards) ? ' (' + format(discards) + ' discarded)' : '');
+        (Number.isSafeInteger(discards) ? ' / ' + format(discards) : '');
       return 'TX ' + direction(p.tx_errors, p.tx_discards) +
         '<br>RX ' + direction(p.rx_errors, p.rx_discards);
     }
@@ -938,8 +945,8 @@ const COLUMN_DEFS = {
     tdClass: 'mono',
     tdTitle: 'TX / RX bytes formatted',
     render: (p, sw) => {
-      const cumTx = p.cum_tx || p.tx_bytes || 0;
-      const cumRx = p.cum_rx || p.rx_bytes || 0;
+      const cumTx = p.cum_tx ?? p.tx_bytes;
+      const cumRx = p.cum_rx ?? p.rx_bytes;
       return `TX ${formatBytes(cumTx)}<br>RX ${formatBytes(cumRx)}`;
     }
   },
@@ -1406,7 +1413,7 @@ async function saveNote(input) {
 }
 
 function formatBytes(n) {
-  if (n === undefined || n === null) return '';
+  if (!Number.isFinite(n) || n < 0) return '—';
   if (n >= 1e12) return (n / 1e12).toFixed(1) + ' TB';
   if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
   if (n >= 1e6) return (n / 1e6).toFixed(1) + ' MB';
@@ -1533,21 +1540,21 @@ function renderSwitch(sw) {
     for (let i = 0; i < portHtmlList.length; i += wrapThreshold) {
       const chunk = portHtmlList.slice(i, i + wrapThreshold);
       rowsHtml += `
-        <div style="display: flex; gap: 10px; align-items: center; justify-content: center;">
+        <div class="port-graphic-row">
           ${chunk.join('')}
         </div>
       `;
     }
   } else {
     rowsHtml = `
-      <div style="display: flex; gap: 10px; align-items: center; justify-content: center;">
+      <div class="port-graphic-row">
         ${portHtmlList.join('')}
       </div>
     `;
   }
 
   const portBar = (rawPorts.length > 0) ? `
-    <div style="background: rgba(13, 17, 23, 0.75); border: 1px solid #30363d; border-radius: 20px; padding: 10px 18px; display: inline-flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; box-shadow: inset 0 2px 4px rgba(0,0,0,0.4), 0 4px 10px rgba(0,0,0,0.3); margin: 4px 0;">
+    <div class="port-graphic" style="background: rgba(13, 17, 23, 0.75); border: 1px solid #30363d; border-radius: 20px; padding: 10px 18px; display: inline-flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; box-shadow: inset 0 2px 4px rgba(0,0,0,0.4), 0 4px 10px rgba(0,0,0,0.3); margin: 4px 0;">
       ${rowsHtml}
     </div>
   ` : '';
@@ -1739,12 +1746,12 @@ function renderSwitch(sw) {
       ${igmpBadge}
       ${jumboBadge}
     </div>
-    <table class="port-table">
+    <div class="port-table-scroll"><table class="port-table">
       <thead><tr>
         ${theadCols}
       </tr></thead>
       <tbody>${portRows || `<tr><td colspan="${activeColumnOrder.length}" style="padding:20px;text-align:center;color:#b1bac4">No data</td></tr>`}</tbody>
-    </table>
+    </table></div>
     ${errorBlock}
     ${macSectionHtml}
     ${igmpSectionHtml}

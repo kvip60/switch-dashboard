@@ -341,6 +341,16 @@ def save_counters(c):
         json.dump(c, f, indent=2)
 
 
+def counter_delta(current, previous):
+    if current >= previous:
+        return current - previous
+    # A 32-bit wrap is plausible only near the end of the 32-bit range.
+    if 0xF0000000 <= previous <= 0xFFFFFFFF and current < 0x10000000:
+        return (0x100000000 - previous) + current
+    # Larger counters can reset on reboot without wrapping at 32 bits.
+    return current
+
+
 def load_history():
     global history_hourly, history_daily
     with history_lock:
@@ -563,8 +573,10 @@ def update_cache():
                 port = p["port"]
                 key = f"{ip}:{port}"
                 last = counters.get(key, {"tx": 0, "rx": 0, "cum_tx": 0, "cum_rx": 0, "ts": None})
-                cur_tx = p.get("tx_bytes", 0)
-                cur_rx = p.get("rx_bytes", 0)
+                cur_tx = p.get("tx_bytes")
+                cur_rx = p.get("rx_bytes")
+                if not all(isinstance(v, int) and v >= 0 for v in (cur_tx, cur_rx)):
+                    continue
 
                 # Determine baseline or calculation delta
                 ts_exists = (last.get("ts") is not None)
@@ -574,29 +586,8 @@ def update_cache():
                     delta_tx = 0
                     delta_rx = 0
                 else:
-                    # Calculate delta for TX
-                    if cur_tx >= last["tx"]:
-                        delta_tx = cur_tx - last["tx"]
-                    else:
-                        # Counter wrapped or switch rebooted
-                        if last["tx"] > 2_000_000_000:
-                            # Highly likely 32-bit counter wrap
-                            delta_tx = (4_294_967_296 - last["tx"]) + cur_tx
-                        else:
-                            # Likely switch reboot, counter reset to 0
-                            delta_tx = cur_tx
-
-                    # Calculate delta for RX
-                    if cur_rx >= last["rx"]:
-                        delta_rx = cur_rx - last["rx"]
-                    else:
-                        # Counter wrapped or switch rebooted
-                        if last["rx"] > 2_000_000_000:
-                            # Highly likely 32-bit counter wrap
-                            delta_rx = (4_294_967_296 - last["rx"]) + cur_rx
-                        else:
-                            # Likely switch reboot, counter reset to 0
-                            delta_rx = cur_rx
+                    delta_tx = counter_delta(cur_tx, last["tx"])
+                    delta_rx = counter_delta(cur_rx, last["rx"])
 
                 # Sanity check: prevent impossible speed spikes from counter rollovers/glitches
                 last_ts = last.get("ts")
@@ -640,8 +631,9 @@ def update_cache():
                         logger.warning(f"[SanityCheck] Impossible RX byte delta on {key} ({delta_rx} bytes in {dt:.1f}s, limit {max_bytes_limit:.0f} bytes). Discarding delta.")
                         delta_rx = 0
 
-                cum_tx = last["cum_tx"] + delta_tx
-                cum_rx = last["cum_rx"] + delta_rx
+                # Rebase totals corrupted by earlier 32-bit wrap handling.
+                cum_tx = cur_tx if last["cum_tx"] < 0 else last["cum_tx"] + delta_tx
+                cum_rx = cur_rx if last["cum_rx"] < 0 else last["cum_rx"] + delta_rx
 
                 counters[key] = {"tx": cur_tx, "rx": cur_rx,
                                  "cum_tx": cum_tx, "cum_rx": cum_rx, "ts": now}
