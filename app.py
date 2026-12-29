@@ -732,7 +732,7 @@ def update_cache():
         for sw_conf in switch_configs:
             sw_ip = sw_conf["ip"]
             sw_data = results.get(sw_ip)
-            if sw_data and "error" not in sw_data:
+            if sw_data and not sw_data.get("error"):
                 scraped_switch_ips.add(sw_ip)
 
         # Map ports to learned MACs for all successfully scraped switches
@@ -1404,7 +1404,7 @@ def api_topology():
             "mac": sw_mac,
             "ports": sw_data.get("ports", []),
             "mac_table": sw_data.get("mac_table", []),
-            "status": "online" if "error" not in sw_data and sw_data else "offline"
+            "status": "online" if sw_data and not sw_data.get("error") else "offline"
         }
         if sw_mac:
             mac_to_switch_ip[sw_mac] = ip
