@@ -57,12 +57,14 @@
     background: #3fb950; margin-right: 6px;
   }
   .switches {
-    display: grid;
-    grid-template-columns: var(--grid-columns, repeat(auto-fit, minmax(min(100%, 760px), 1fr)));
-    gap: 20px;
+    column-width: var(--card-width, 760px);
+    column-count: var(--card-columns, auto);
+    column-gap: 20px;
   }
   .switch-card {
     background: #161b22; border: 1px solid #30363d; border-radius: 12px; min-width: 0;
+    display: inline-block; width: 100%; vertical-align: top;
+    break-inside: avoid; margin-bottom: 20px;
   }
   .port-graphic { max-width: 100%; min-width: 0; }
   .port-graphic-row {
@@ -334,7 +336,7 @@
   [data-font-size="xl"] .status-badge { font-size: 14px; }
 
   @media (max-width: 600px) {
-    .switches { grid-template-columns: 1fr; }
+    .switches { column-width: auto; column-count: 1; }
     .port-table th, .port-table td { padding: 4px 4px; font-size: 10px; }
   }
 
@@ -565,9 +567,11 @@
 
   :root {
     {% if grid_columns and grid_columns != 'auto' %}
-    --grid-columns: repeat({{ grid_columns }}, minmax(0, 1fr));
+    --card-columns: {{ grid_columns }};
+    --card-width: auto;
     {% else %}
-    --grid-columns: repeat(auto-fit, minmax(min(100%, 760px), 1fr));
+    --card-columns: auto;
+    --card-width: 760px;
     {% endif %}
   }
 </style>
@@ -1501,7 +1505,7 @@ function renderSwitch(sw) {
     return '#57606a'; // Down/fallback (grey)
   };
 
-  const wrapThreshold = typeof PORTS_WRAP_THRESHOLD !== 'undefined' ? parseInt(PORTS_WRAP_THRESHOLD) : 0;
+  const wrapThreshold = parseInt(PORTS_WRAP_THRESHOLD, 10) || 24;
   const rawPorts = sw.ports || [];
 
   const portHtmlList = rawPorts.map(p => {
