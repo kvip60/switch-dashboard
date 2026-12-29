@@ -57,14 +57,13 @@
     background: #3fb950; margin-right: 6px;
   }
   .switches {
-    column-width: var(--card-width, 760px);
-    column-count: var(--card-columns, auto);
-    column-gap: 20px;
+    display: grid;
+    grid-template-columns: var(--grid-columns, repeat(auto-fit, minmax(min(100%, 760px), 1fr)));
+    grid-auto-rows: 4px; column-gap: 20px; align-items: start;
   }
   .switch-card {
     background: #161b22; border: 1px solid #30363d; border-radius: 12px; min-width: 0;
-    display: inline-block; width: 100%; vertical-align: top;
-    break-inside: avoid; margin-bottom: 20px;
+    width: 100%;
   }
   .port-graphic { max-width: 100%; min-width: 0; }
   .port-graphic-row {
@@ -336,7 +335,7 @@
   [data-font-size="xl"] .status-badge { font-size: 14px; }
 
   @media (max-width: 600px) {
-    .switches { column-width: auto; column-count: 1; }
+    .switches { grid-template-columns: 1fr; }
     .port-table th, .port-table td { padding: 4px 4px; font-size: 10px; }
   }
 
@@ -567,11 +566,9 @@
 
   :root {
     {% if grid_columns and grid_columns != 'auto' %}
-    --card-columns: {{ grid_columns }};
-    --card-width: auto;
+    --grid-columns: repeat({{ grid_columns }}, minmax(0, 1fr));
     {% else %}
-    --card-columns: auto;
-    --card-width: 760px;
+    --grid-columns: repeat(auto-fit, minmax(min(100%, 760px), 1fr));
     {% endif %}
   }
 </style>
@@ -1763,6 +1760,21 @@ function renderSwitch(sw) {
   </div>`;
 }
 
+let cardResizeObserver = null;
+
+function arrangeCards(app) {
+  if (cardResizeObserver) cardResizeObserver.disconnect();
+  const sizeCard = card => {
+    const span = Math.ceil((card.getBoundingClientRect().height + 20) / 4);
+    const value = `span ${span}`;
+    if (card.style.gridRowEnd !== value) card.style.gridRowEnd = value;
+  };
+  const cards = app.querySelectorAll('.switch-card');
+  cards.forEach(sizeCard);
+  cardResizeObserver = new ResizeObserver(entries => entries.forEach(entry => sizeCard(entry.target)));
+  cards.forEach(card => cardResizeObserver.observe(card));
+}
+
 async function updateDashboard() {
   if (pollingPaused) return;
   const liveDot = document.getElementById('live-dot');
@@ -1796,6 +1808,7 @@ async function updateDashboard() {
 
     app.className = 'switches';
     app.innerHTML = data.map(renderSwitch).join('');
+    arrangeCards(app);
 
     // Initialize states and render active MAC tables
     data.forEach(sw => {
